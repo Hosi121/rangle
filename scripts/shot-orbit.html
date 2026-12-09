@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>シュートの軌道 | RANGLE</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:auto;max-width:1160px;padding:0 clamp(14px,4vw,54px) 30px;background:#111514;color:#f4f4ec;font:16px/1.5 system-ui,sans-serif}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:62px;border-bottom:1px solid #404841}header strong{font:italic 900 28px Arial;letter-spacing:-2px}a{color:inherit;text-underline-offset:4px}section{align-items:baseline;margin:24px 0 12px}h1{font-size:clamp(24px,4vw,44px);letter-spacing:-.055em;margin:0}section span,footer,small{color:#c2ccc3}figure{margin:0}video{display:block;background:#080b09;width:100%;aspect-ratio:16/9;cursor:ew-resize;touch-action:pan-y;border-radius:4px}figcaption{margin:9px 0 14px}label{border-block:1px solid #414942;display:flex;align-items:center;gap:15px;padding:14px 0;font-weight:600}input{min-width:0;flex:1;accent-color:#d9fb75;cursor:ew-resize}footer{margin-top:12px;flex-wrap:wrap;font-size:14px}@media(max-width:540px){section{display:block;margin-top:16px}header{height:50px}}
+.stage{position:relative}#motion{position:absolute;inset:0;width:100%;cursor:pointer}video[hidden]{display:none}
+.stage[data-crop]{overflow:hidden}.stage[data-crop]>video,.stage[data-crop]>#quickView,.stage[data-crop]>#cameraStill,.stage[data-crop] #pinLayer canvas{transform:scale(var(--zoom));transform-origin:var(--crop-origin)}
+.shareTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}.shareTools[hidden]{display:none}.shareTools input{flex-basis:100%;cursor:text}.shareTools button{font:600 14px system-ui;color:inherit;background:#222a25;border:1px solid #69746d;border-radius:4px;padding:8px 12px;cursor:pointer}
+.trimCrop label{display:grid;grid-template-columns:7em 1fr 4em;gap:8px}.trimCrop output{text-align:right;font-variant-numeric:tabular-nums}
+#playMotion{background:#d9fb75;color:#142016;border:0;border-radius:4px;padding:9px 16px;font:650 15px system-ui;cursor:pointer}#playMotion:disabled{opacity:.55}.transport{display:flex;align-items:center;gap:14px}.transport label{flex:1;min-width:0}.transport output{font-variant-numeric:tabular-nums}
+.movieExport{margin:14px 0}.movieExport select,.movieExport button{font:600 15px system-ui;background:#222a25;color:#f4f4ec;border:1px solid #69746d;border-radius:4px;padding:8px 14px;cursor:pointer}.movieExport span{font-size:14px}
+html[data-in-feed] body{padding:0 0 4px;max-width:none}html[data-in-feed] header,html[data-in-feed] section,html[data-in-feed] footer{display:none}html[data-in-feed] figure{margin:0}
+.publication:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-block-start:1px solid #414942;margin-top:16px;padding-top:16px}.publication span{font-size:14px;color:#bec7bf}.publication a{font-weight:650;color:#d9fb75;text-underline-offset:4px}.publication-qr{max-width:min(92vw,420px);background:#202624;color:#f4f4ec;border:1px solid #414942;padding:20px}.publication-qr strong{display:block;font:600 20px system-ui}.publication-qr canvas{display:block;width:100%;height:auto;margin:12px auto}.publication-qr button{margin-top:12px}.publication-qr::backdrop{background:#000b}
+.publication button{padding:8px 12px;border:1px solid #69746d;background:#222a25;color:#f4f4ec;border-radius:4px;cursor:pointer}.publication a{overflow-wrap:anywhere}
+.stage[data-portrait]{width:min(100%,350px);margin-inline:auto}.stage[data-portrait] video{aspect-ratio:720/1160;object-fit:cover;object-position:var(--focus-x,50%) center}
+.quality{justify-content:flex-start;border:0;padding:0;margin:6px 0 10px;font-size:14px}.quality select{font:inherit;background:#222a25;color:#f4f4ec;border:1px solid #586259;border-radius:4px;padding:4px 7px}
+#quickView{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--focus-x,50%) center;pointer-events:none;border-radius:4px}
+#sweepEditor{margin-top:12px}#sweepEditor summary{cursor:pointer;font-weight:600}.sweepSettings{display:flex;align-items:center;gap:14px;margin:10px 0}.sweepSettings canvas{width:min(36%,192px);height:auto;background:#080b09}.sweepSettings>div{flex:1;min-width:0}.sweepSettings label{padding:0;border:0}.sweepSettings input{width:100%}.sweepSettings button{background:none;color:inherit;border:0;text-decoration:underline;cursor:pointer}.sweepSettings button:disabled{opacity:.5}
+body{background:#101212;color:#f3f2ef}header{border-color:#343738}header strong{color:#ddfa79}header a{font-size:13px;text-decoration-thickness:1px}
+main>section{margin:clamp(20px,3vw,38px) 0 16px}main>section span{font-size:13px;letter-spacing:.06em}
+figure{background:#080909;border:1px solid #303433;border-radius:10px;overflow:hidden}figcaption{margin:0;padding:9px 14px;color:#dddeda;font-size:14px}
+.orbitPlayer>label,.transport{background:#191c1b;padding:12px 16px}.orbitPlayer>label{margin-top:12px;border:0;border-bottom:1px solid #343938;border-radius:8px 8px 0 0;font-size:13px;font-variant-numeric:tabular-nums}.transport{border-radius:0 0 8px 8px}.transport label{border:0;padding:0;font-size:13px}
+#sweepEditor{border-block:1px solid #343938;padding:12px 0}#sweepEditor summary{font-size:14px}#sweepEditor .quality{margin-top:12px}.movieExport{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.movieExport button,.movieExport select{font-size:13px}#saveReplay{background:#e1e5db;color:#162016;border-color:#e1e5db}
+@media(max-width:540px){.transport{flex-wrap:wrap}.transport label{min-width:min(100%,180px)}h1{font-size:26px}}
+#expandPlayer{font:600 14px system-ui;color:inherit;background:transparent;border:1px solid #686e69;border-radius:4px;padding:9px 13px;cursor:pointer}
+.orbitPlayer:fullscreen{display:flex;flex-direction:column;padding:8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom));background:#090b0a;color:#f3f2ef;overflow:auto}
+.orbitPlayer:fullscreen figure{position:relative;flex:1;min-height:100px;display:grid;place-items:center;container-type:size;border:0;background:transparent}
+.orbitPlayer:fullscreen .stage{width:min(100cqw,calc(100cqh * 16 / 9));margin:auto}
+.orbitPlayer:fullscreen .stage[data-portrait]{width:min(100cqw,calc(100cqh * 720 / 1160))}
+.orbitPlayer:fullscreen figcaption{position:absolute;bottom:0;left:0;background:#111c;font-size:12px;color:white;pointer-events:none}
+.orbitPlayer:fullscreen>label{margin-top:4px}
+@media(max-height:500px){.orbitPlayer:fullscreen>label,.orbitPlayer:fullscreen .transport{padding:3px 10px}.orbitPlayer:fullscreen figcaption{font-size:11px;padding:2px 5px}}
+#pinView{font:600 14px system-ui;color:inherit;background:transparent;border:1px solid #686e69;border-radius:4px;padding:9px 13px;cursor:pointer}
+#pinLayer{position:absolute;inset:0;pointer-events:none;clip-path:inset(0 calc(100% - var(--split,50%)) 0 0)}
+#pinLayer canvas{display:block;width:100%;height:100%;object-fit:cover}#pinLine{position:absolute;top:0;bottom:0;left:var(--split,50%);border-left:1px solid white;pointer-events:none}
+#compareBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;font-size:13px}#compareBar input{min-width:64px}#saveComparison,#saveComparisonFile{font:inherit;color:inherit;background:#232923;border:1px solid #687568;border-radius:4px;padding:7px;cursor:pointer}#compareBar[hidden]{display:none}
+@media(max-width:540px){
+ .transport{display:grid;grid-template-columns:auto 1fr auto;gap:8px;padding:9px 10px}
+ .transport label{grid-column:1/-1;grid-row:1;min-width:0}
+ .transport button{min-height:40px}.transport #pinView{justify-self:start}
+ .orbitPlayer>label{padding:10px;margin-top:6px}
+}
+.playControls{display:flex;align-items:stretch;gap:3px}.playControls select{font:600 13px system-ui;color:inherit;background:#252b28;border:1px solid #586259;border-radius:4px;cursor:pointer}
+@media(max-width:380px){.transport{column-gap:4px}.transport #pinView,.transport #expandPlayer,.transport #playMotion{padding:7px;font-size:13px}}
+#movieReview{width:min(94%,840px);max-height:95dvh;overflow:auto;background:#121714;color:#f3f4ee;border:1px solid #626d63;border-radius:8px;padding:12px}#movieReview::backdrop{background:#000b}
+#movieReview .reviewHeader,.reviewActions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}#reviewTitle{font-size:17px;margin:0}
+#finishedMovie{width:100%;height:auto;max-height:62dvh;aspect-ratio:auto;object-fit:contain;cursor:auto;margin:10px 0}#downloadReview,#closeReview,#copyEditLink{padding:7px 12px;border:0;border-radius:4px;font:600 14px system-ui;cursor:pointer}#downloadReview{background:#d9fb75;color:#142016;text-decoration:none}#reviewInfo{font-size:13px}
+</style><script>if(self!==top&&new URLSearchParams(location.search).get('embed')==='feed')document.documentElement.dataset.inFeed='';</script>
+<header><strong>RANGLE</strong><a id="back" href="shot-study.html#frame=205&amp;camera=20&amp;view=model">シュートの再生に戻る</a></header>
+<main><section><h1>空中のボールを回り込む</h1><span>広州 · バスケットボール</span></section>
+<div class="orbitPlayer"><figure><div class="stage"><video muted playsinline id="orbit" aria-label="シュートの同じ瞬間を41視点から再構成した4DGS映像"></video><canvas id="quickView" width="192" height="108" aria-hidden="true" hidden></canvas><img id="cameraStill" hidden alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--focus-x,50%) center;pointer-events:none"><video id="motion" muted playsinline hidden aria-label="選択した角度からの再生"></video><div id="pinLayer" hidden><canvas aria-label="固定した視点"></canvas></div><div id="pinLine" hidden></div></div><figcaption id="hint" role="status">視点を読み込んでいます…</figcaption></figure>
+<label>CAM 20<input type="range" id="angle" min="0" max="40" value="0" aria-label="カメラ間の視点" disabled>CAM 30</label>
+<div class="transport"><div class="playControls"><button type="button" id="playMotion" disabled>再生</button><select id="playSpeed" aria-label="試合に対する再生速度"><option value="0.32">0.32倍</option><option value="0.5">0.5倍</option><option value="1">等速</option></select></div><label>試合の時刻<input id="moment" aria-label="試合の時刻" type="range" min="178" max="213" value="205"><output id="stamp">8.20秒</output></label><button type="button" id="pinView" aria-pressed="false">視点を固定して比較</button><button type="button" id="expandPlayer" aria-pressed="false" hidden>全画面</button></div><div id="compareBar" hidden><span id="pinLabel"></span><input id="splitView" type="range" min="0" max="100" value="50" aria-label="固定視点との境界"><span>操作中</span><button type="button" id="saveComparison">比較画像を保存</button><button type="button" id="saveComparisonFile">動かせる比較を保存</button></div></div>
+<aside data-publication-work="shot" class="publication" hidden></aside><script type="module" src="./publication-link.mjs"></script>
+<div class="shareTools" id="shareTools"><button type="button" id="shareView">この視点を共有</button><small id="shareStatus" role="status"></small><input id="shareAddress" type="url" aria-label="共有URL" readonly hidden></div>
+<details id="sweepEditor"><summary>画質・編集・書き出し</summary><label class="quality">再生画質<select id="quality"><option value="full">1080p</option><option value="lite">540p · 通信量を節約</option></select></label>
+<div class="trimCrop"><label class="quality">再生の開始<input id="trimStart" type="range" min="178" max="213"><output for="trimStart"></output></label><label class="quality">再生の終了<input id="trimEnd" type="range" min="178" max="213"><output for="trimEnd"></output></label><label class="quality">拡大<input id="cropZoom" type="range" min="100" max="250"><output for="cropZoom"></output></label><label class="quality">左右の中心<input id="cropX" type="range" min="0" max="100"><output for="cropX"></output></label><label class="quality">上下の中心<input id="cropY" type="range" min="0" max="100"><output for="cropY"></output></label></div>
+<div class="sweepSettings"><canvas id="endPreview" width="192" height="108" aria-label="書き出す動画の到達視点"></canvas>
+<div><label for="endView">回り込みの終点 <output id="endLabel"></output></label><input type="range" id="endView" min="0" max="40" aria-label="回り込みの終点"><button id="autoEnd" type="button">自動に戻す</button></div></div><label class="quality">動画に含めるプレー<select id="clipSpan"><option value="full">プレー全体</option><option value="short">選んだ瞬間の前後0.24秒</option><option value="orbit">回り込みだけ</option></select></label><label class="quality">回り込みの速さ<select id="sweepTiming"><option value="standard">標準 · 約2.5秒</option><option value="smooth">全視点を通る · 距離に応じて延長</option></select></label><label class="quality">回り込んだあと<select id="continuation"><option value="return">元の視点に戻る</option><option value="cut">その視点からプレーを続ける</option></select></label><label class="quality"><input id="cameraDetail" style="flex:none" type="checkbox">CAM 20・30で実写を使う</label>
+<div class="movieExport"><select id="movieFormat" aria-label="保存する動画の向き"><option value="wide">横動画 · 1080p</option><option value="compact">横動画 · 720p 軽量</option><option value="portrait">縦動画 · ボール追従</option></select> <button type="button" id="previewReplay">仕上がりを見る</button> <button type="button" id="saveReplay">回り込み動画を保存</button> <button type="button" id="saveOrbitCard">動かせるHTMLを保存</button> <button type="button" id="sendReplay" hidden>動画を共有</button> <small id="exportQuality" hidden>保存には1080p素材を読み込みます。</small> <progress id="movieProgress" aria-label="動画の作成進捗" hidden></progress><button type="button" id="cancelMovie" hidden>作成を中止</button><span id="exportState" role="status"></span></div></details>
+<dialog id="movieReview" aria-labelledby="reviewTitle"><div class="reviewHeader"><h2 id="reviewTitle">動画の仕上がり</h2><button type="button" id="closeReview">閉じる</button></div><video id="finishedMovie" controls playsinline muted aria-label="書き出した回り込み動画"></video><div class="reviewActions"><span id="reviewInfo"></span><a id="downloadReview">この動画を保存</a><button type="button" id="copyEditLink">この編集のリンクをコピー</button><input id="editAddress" aria-label="編集を再現するリンク" readonly hidden><small id="editLinkStatus" role="status"></small></div></dialog>
+<footer><span>VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · RANGLE 再構成</span><span><a href="https://huggingface.co/datasets/BestWJH/VRU_Basketball">撮影素材</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer></main>
+<script>
+const orbit=document.querySelector('#orbit'),angle=document.querySelector('#angle'),hint=document.querySelector('#hint');
+const moment=document.querySelector('#moment'),stamp=document.querySelector('#stamp');
+const motion=document.querySelector('#motion'),playMotion=document.querySelector('#playMotion');
+const playSpeed=document.querySelector('#playSpeed');
+// The 8 fps asset contains consecutive frames from the 25 fps match recording.
+function applyPlaybackSpeed(){motion.playbackRate=Number(playSpeed.value)*25/8}
+function labelExportSpeed(){
+ const label=playSpeed.selectedOptions[0].textContent;
+ document.querySelector('#saveReplay').textContent='回り込み動画を保存（'+label+'）';
+}
+playSpeed.onchange=()=>{applyPlaybackSpeed();labelExportSpeed();remember()};
+let playing=null,previousView=null,motionURL=null,callback=null;
+const clips=new Map();let pointer=null,ready=false,loading=null,selected=null,timer=null;
+const stage=document.querySelector('.stage'),movieFormat=document.querySelector('#movieFormat');
+const matchStart=178,matchEnd=213;
+const trimStart=document.querySelector('#trimStart'),trimEnd=document.querySelector('#trimEnd');
+const cropZoom=document.querySelector('#cropZoom'),cropX=document.querySelector('#cropX'),cropY=document.querySelector('#cropY');
+const sharedFields={start:trimStart,end:trimEnd,zoom:cropZoom,x:cropX,y:cropY};
+const sharedDefaults={start:matchStart,end:matchEnd,zoom:100,x:50,y:50};
+const bounded=(value,min,max)=>Math.max(min,Math.min(max,value));
+function numberParam(params,key,fallback,min,max){
+ const raw=params.get(key);
+ return raw!==null&&/^\d+$/.test(raw)?bounded(Number(raw),min,max):fallback;
+}
+function hashPosition(hash,key,fallback,min,max){
+ const raw=hash.get(key),value=Number(raw);
+ return raw!==null&&/^\d+$/.test(raw)&&value>=min&&value<=max?value:fallback;
+}
+function hasTrim(){return Number(trimStart.value)!==matchStart||Number(trimEnd.value)!==matchEnd}
+function cropSettings(){return {zoom:Number(cropZoom.value)/100,x:Number(cropX.value),y:Number(cropY.value)}}
+function applySharedControls(){
+ moment.min=trimStart.value;moment.max=trimEnd.value;
+ for(const input of [trimStart,trimEnd])input.nextElementSibling.value=(Number(input.value)/25).toFixed(2)+'秒';
+ for(const input of [cropZoom,cropX,cropY])input.nextElementSibling.value=input.value+'%';
+ const {zoom,x,y}=cropSettings();
+ stage.toggleAttribute('data-crop',zoom>1);
+ stage.style.setProperty('--zoom',zoom);
+ stage.style.setProperty('--crop-origin',x+'% '+y+'%');
+}
+function saveSharedFields(params){
+ for(const [key,input] of Object.entries(sharedFields)){
+  if(Number(input.value)===sharedDefaults[key])params.delete(key);
+  else params.set(key,input.value);
+ }
+}
+for(const input of Object.values(sharedFields))input.oninput=()=>{
+ if(input===trimStart||input===trimEnd){
+  stopMotion(true);
+  if(Number(trimStart.value)>Number(trimEnd.value)){
+   if(input===trimStart)trimEnd.value=trimStart.value;
+   else trimStart.value=trimEnd.value;
+  }
+  applySharedControls();paint();load();
+ }else{applySharedControls();showEnd()}
+ remember();
+};
+const playerShell=document.querySelector('.orbitPlayer'),expand=document.querySelector('#expandPlayer');
+expand.hidden=!(document.fullscreenEnabled&&playerShell.requestFullscreen);
+expand.onclick=async()=>{
+ try{
+  if(document.fullscreenElement===playerShell)await document.exitFullscreen();
+  else await playerShell.requestFullscreen();
+ }catch{hint.textContent='この画面では全画面表示を開始できませんでした。'}
+};
+document.addEventListener('fullscreenchange',()=>{
+ const active=document.fullscreenElement===playerShell;
+ expand.textContent=active?'全画面を終了':'全画面';
+ expand.setAttribute('aria-pressed',String(active));
+});
+const pinButton=document.querySelector('#pinView'),pinLayer=document.querySelector('#pinLayer');
+const compareBar=document.querySelector('#compareBar'),splitView=document.querySelector('#splitView'),pinLine=document.querySelector('#pinLine');
+let pinnedFrame=null,pinnedView=null,pinnedRecorded=false,pinVersion=0;
+function clearPin(){
+ pinVersion++;pinnedFrame=null;pinLayer.hidden=compareBar.hidden=pinLine.hidden=true;
+ pinButton.textContent='視点を固定して比較';pinButton.setAttribute('aria-pressed','false');
+}
+splitView.oninput=()=>{stage.style.setProperty('--split',splitView.value+'%')};
+pinButton.onclick=()=>{
+ if(pinnedFrame!==null){clearPin();return}
+ if(playing){freeze()}
+ const view=Number(angle.value);
+ let source;
+ if(!cameraStill.hidden&&cameraStill.complete&&cameraStill.naturalWidth)source=cameraStill;
+ else if(!quickView.hidden&&previewAvailable())source=quickView;
+ else if(ready&&selected===moment.value&&!orbit.seeking&&Math.floor(orbit.currentTime*25)===view)source=orbit;
+ if(!source){hint.textContent='選んだ視点の表示後に、もう一度固定してください。';return}
+ pinVersion++;displayPin(source,view,source===cameraStill,50,getComputedStyle(source).objectPosition);
+};
+function displayPin(source,view,recorded,split,position){
+ const canvas=pinLayer.querySelector('canvas');
+ canvas.width=source.videoWidth||source.naturalWidth||source.width;
+ canvas.height=source.videoHeight||source.naturalHeight||source.height;
+ canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+ canvas.style.objectPosition=position;
+ pinnedFrame=moment.value;pinnedView=view;pinnedRecorded=recorded;splitView.value=String(split);splitView.oninput();
+ document.querySelector('#pinLabel').textContent='固定 · 視点 '+view;
+ pinLayer.hidden=compareBar.hidden=pinLine.hidden=false;
+ pinButton.textContent='比較を終了';pinButton.setAttribute('aria-pressed','true');
+};
+window.shotComparisonState=()=>pinnedFrame===moment.value?{
+  fixed:String(pinnedView),edge:splitView.value,real:pinnedRecorded?'1':'0',
+  camera:cameraDetail.checked&&quality.value==='full'?'1':'0',format:movieFormat.value
+ }:null;
+async function restoreComparison(hash){
+ const fixed=hash.get('fixed'),edge=hash.get('edge');
+ if(!/^(?:[0-9]|[1-3][0-9]|40)$/.test(fixed)||!/^(?:[0-9]|[1-9][0-9]|100)$/.test(edge))return;
+ const ticket=pinVersion,frame=moment.value,view=Number(fixed),recorded=hash.get('real')==='1';
+ try{
+  const {shotPicture}=await import('./shot-pick.mjs');
+  const source=await shotPicture(view,Number(frame),recorded);
+  const track=movieFormat.value==='portrait'?await readTrajectory():null;
+  if(ticket!==pinVersion||frame!==moment.value||playing)return;
+  const pos=track?100*cropLeft(track,view,Number(frame)-178)/(1920-portraitWidth)+'% center':'center';
+  displayPin(source,view,recorded,Number(edge),pos);
+ }catch{if(ticket===pinVersion)hint.textContent='固定視点を読み込めませんでした。右側の視点から操作できます。'}
+}
+const saveComparison=document.querySelector('#saveComparison');
+const saveComparisonFile=document.querySelector('#saveComparisonFile');
+saveComparison.hidden=saveComparisonFile.hidden=location.protocol==='file:';
+saveComparison.onclick=()=>exportComparison(false);
+saveComparisonFile.onclick=()=>exportComparison(true);
+async function exportComparison(interactive){
+ if(pinnedFrame===null)return;
+ const frame=Number(pinnedFrame),left=pinnedView,right=Number(angle.value),split=Number(splitView.value);
+ const recordedLeft=pinnedRecorded,recordedRight=!cameraStill.hidden&&cameraStill.complete&&cameraStill.naturalWidth>0;
+ const portrait=stage.hasAttribute('data-portrait'),crop=cropSettings();
+ saveComparison.disabled=saveComparisonFile.disabled=true;
+ try{
+  const {shotPicture,comparisonFile}=await import('./shot-pick.mjs');
+  const fixed=await shotPicture(left,frame,recordedLeft);
+  const live=left===right&&recordedLeft===recordedRight?fixed:await shotPicture(right,frame,recordedRight);
+  const canvas=document.createElement('canvas'),width=portrait?720:1920,height=portrait?1160:1080;
+  canvas.width=width;canvas.height=height+108;
+  const ctx=canvas.getContext('2d'),edge=Math.round(width*split/100);
+  const track=portrait?await readTrajectory():null;
+  function draw(source,view){
+   drawCrop(ctx,source,track?cropLeft(track,view,frame-matchStart):0,track?portraitWidth:1920,crop,width,height);
+  }
+  let blob;
+  if(interactive){
+   canvas.height=height;draw(fixed,left);
+   const leftImage=canvas.toDataURL('image/webp',.95);draw(live,right);
+   const {publicationReady,publicationLink,campaignDestination}=await import('./publication-link.mjs');
+   const config=await publicationReady,entry=publicationLink(config?.works?.shot);
+   const destination=campaignDestination(entry,'shot',config?.campaign,'offline_comparison');
+   let sponsor=null;
+   if(destination){
+    const url=new URL(destination);
+    if(config.campaign?.trim())url.searchParams.set('rangle_scene',[frame,left,right,split].join('-'));
+    sponsor={organizer:entry.organizer,label:entry.label,url:url.href};
+   }
+   blob=comparisonFile(leftImage,canvas.toDataURL('image/webp',.95),{frame,left,right,split,width,height},sponsor);
+  }else{
+  draw(live,right);ctx.save();ctx.beginPath();ctx.rect(0,0,edge,height);ctx.clip();draw(fixed,left);ctx.restore();
+  if(split>0&&split<100){ctx.fillStyle='#fff';ctx.fillRect(edge-1,0,2,height)}
+  ctx.fillStyle='#141917';ctx.fillRect(0,height,width,108);
+  ctx.fillStyle='#d9fb75';ctx.font='italic 900 30px Arial';ctx.fillText('RANGLE',20,height+40);
+  ctx.fillStyle='#f4f4ec';ctx.font='22px system-ui';ctx.fillText((frame/25).toFixed(2)+'秒   左 '+left+' ／ 右 '+right+'   境界 '+split+'%',162,height+40);
+  ctx.font='16px system-ui';ctx.fillText('VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · CC BY 4.0 · RANGLE 再構成・編集',20,height+80,width-40);
+  blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error();
+  }
+  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='RANGLE-shot-'+frame+'-compare-'+left+'-'+right+(interactive?'.html':'.png');link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);hint.textContent=interactive?'動かせる比較を保存しました。':'比較画像を保存しました。';
+ }catch{hint.textContent='比較画像を保存できませんでした。もう一度お試しください。'}
+ finally{saveComparison.disabled=saveComparisonFile.disabled=false}
+}
+const portraitWidth=1080*720/1160;
+let trajectory=null,trajectoryLoad=null;
+async function readTrajectory(){
+ if(!trajectoryLoad)trajectoryLoad=fetch('shot-ball-x.json').then(response=>{
+  if(!response.ok)throw Error();return response.json();
+ }).then(data=>{trajectory=data;return data}).catch(error=>{trajectoryLoad=null;throw error});
+ return trajectoryLoad;
+}
+function cropLeft(track,view,n){
+ const center=.8*track[view][n]+.2*960;
+ return Math.max(0,Math.min(1920-portraitWidth,center-portraitWidth/2));
+}
+function drawCrop(ctx,source,left,baseWidth,{zoom,x,y},width,height,offsetX=0,offsetY=0){
+ const nativeWidth=source.videoWidth||source.naturalWidth||source.width;
+ const nativeHeight=source.videoHeight||source.naturalHeight||source.height;
+ const removed=1-1/zoom;
+ ctx.drawImage(source,(left+baseWidth*removed*x/100)*nativeWidth/1920,nativeHeight*removed*y/100,
+  baseWidth/1920*nativeWidth/zoom,nativeHeight/zoom,offsetX,offsetY,width,height);
+}
+function previewCrop(){
+ if(!trajectory||movieFormat.value!=='portrait'){stage.removeAttribute('data-portrait');return}
+ const left=cropLeft(trajectory,Number(angle.value),Number(moment.value)-178);
+ stage.style.setProperty('--focus-x',100*left/(1920-portraitWidth)+'%');
+ stage.setAttribute('data-portrait','');
+}
+async function applyFormat(){
+ if(movieFormat.value==='portrait'){
+  try{await readTrajectory()}catch{
+   if(movieFormat.value==='portrait'){
+    movieFormat.value='wide';exportState.textContent='ボールの軌道を読み込めませんでした。もう一度選んでください。';
+   }
+  }
+ }
+ previewCrop();
+}
+movieFormat.onchange=async()=>{clearPin();remember();await applyFormat();remember()};
+const quality=document.querySelector('#quality');
+const connection=navigator.connection;
+if(connection?.saveData||['slow-2g','2g','3g'].includes(connection?.effectiveType))quality.value='lite';
+const exportQuality=document.querySelector('#exportQuality');
+exportQuality.hidden=quality.value!=='lite';
+quality.onchange=()=>{exportQuality.hidden=quality.value!=='lite';stopMotion(true);selected=null;syncCameraStill();remember();load()};
+function updateLabels(){
+ if(pinnedFrame!==null&&pinnedFrame!==moment.value)clearPin();
+ showEnd();previewCrop();syncCameraStill();
+ const index=Number(angle.value),frame=moment.value;
+ angle.setAttribute('aria-valuetext',index===0?'CAM 20':index===40?'CAM 30':'CAM 20からCAM 30へ '+Math.round(index*2.5)+'%');
+ stamp.value=(Number(frame)/25).toFixed(2)+'秒';moment.setAttribute('aria-valuetext',stamp.value);
+ document.querySelector('#back').hash='frame='+frame+'&camera='+(index<20?'20':'30')+'&view=model';
+}
+const orbitRecorder=(async()=>{
+ if(location.protocol==='file:')return null;
+ const {exhibitInstance}=await import('./picks.mjs');
+ const response=await fetch('publication.json',{cache:'no-store'});
+ if(!response.ok||(await response.json()).measureReplay!==true)return null;
+ const {workRecorder}=await import('./publication-link.mjs');const params=new URLSearchParams(location.search);
+ const shared=params.get('embed')==='feed'&&params.get('entry')==='shared'&&self!==top;
+ return {visit:exhibitInstance?workRecorder('orbit',exhibitInstance):null,shared:shared?workRecorder('shared_shot'):null};
+})().catch(()=>null);
+let stageVisible=false,requestedTurn=null,lastDisplayed=null;
+function countOrbit(action){orbitRecorder.then(recorders=>{
+ recorders?.visit?.(action);
+ if(action==='opened'||action==='turned')recorders?.shared?.(action);
+})}
+const quickView=document.querySelector('#quickView');
+let sheet=null,previewFrame=null;
+function previewAvailable(){return sheet&&previewFrame===moment.value}
+function drawPreview(){
+ if(!previewAvailable()){quickView.hidden=true;return}
+ const view=Number(angle.value);
+ quickView.getContext('2d').drawImage(sheet,(view%7)*192,Math.floor(view/7)*108,192,108,0,0,192,108);
+ quickView.hidden=false;observeView();
+}
+function observeView(){
+ if(!stageVisible||document.hidden)return;
+ const preview=!quickView.hidden&&previewAvailable();
+ if(!preview&&(!ready||orbit.seeking||orbit.readyState<2))return;
+ const index=preview?Number(angle.value):Math.floor(orbit.currentTime*25);
+ if(index!==Number(angle.value))return;
+ countOrbit('opened');
+ if(requestedTurn===index&&lastDisplayed!==null&&index!==lastDisplayed)countOrbit('turned');
+ requestedTurn=null;lastDisplayed=index;
+}
+new IntersectionObserver(([entry])=>{stageVisible=entry.intersectionRatio>=.5;observeView()},{threshold:[.5]}).observe(stage);
+document.addEventListener('visibilitychange',observeView);
+const sweepEditor=document.querySelector('#sweepEditor'),endView=document.querySelector('#endView');
+const endLabel=document.querySelector('#endLabel'),endPreview=document.querySelector('#endPreview'),autoEnd=document.querySelector('#autoEnd');
+const clipSpan=document.querySelector('#clipSpan');
+clipSpan.onchange=remember;
+const sweepTiming=document.querySelector("#sweepTiming");
+sweepTiming.onchange=remember;
+const continuation=document.querySelector("#continuation");
+continuation.onchange=remember;
+const cameraDetail=document.querySelector('#cameraDetail');
+const cameraStill=document.querySelector('#cameraStill');
+function syncCameraStill(){
+ const cam=angle.value==='0'?'20':angle.value==='40'?'30':null;
+ const src=cameraDetail.checked&&cam&&!playing&&quality.value==='full'?'shot-originals/'+cam+'-'+moment.value+'.webp':'';
+ if(!src){cameraStill.hidden=true;cameraStill.removeAttribute('src');return}
+ if(cameraStill.getAttribute('src')===src)return;
+ cameraStill.hidden=true;
+ cameraStill.onload=()=>{cameraStill.hidden=cameraStill.getAttribute('src')!==src};
+ cameraStill.src=src;
+}
+cameraDetail.onchange=()=>{stopMotion(true);syncCameraStill();remember()};
+let customEnd=null,endSheet=null,endFrame=null,endRequest=null;
+function sweepEnd(start){return customEnd??(start<20?40:0)}
+function showEnd(){
+ if(!sweepEditor.open)return;
+ const target=sweepEnd(Number(angle.value));endView.value=String(target);
+ endLabel.value=(customEnd===null?'自動 · ':'')+(target===0?'CAM 20':target===40?'CAM 30':'CAM 30側へ '+Math.round(target*2.5)+'%');
+ autoEnd.disabled=customEnd===null;
+ if(endFrame!==moment.value){
+  endRequest?.abort();endRequest=new AbortController();endFrame=moment.value;endSheet=null;
+  const signal=endRequest.signal;
+  previewSheet(endFrame,signal).then(image=>{if(!signal.aborted){endSheet=image;showEnd()}}).catch(()=>{});
+ }
+ const ctx=endPreview.getContext('2d');
+ if(endSheet){
+  const {zoom,x,y}=cropSettings(),removed=1-1/zoom;
+  ctx.drawImage(endSheet,target%7*192+192*removed*x/100,Math.floor(target/7)*108+108*removed*y/100,192/zoom,108/zoom,0,0,192,108);
+ }
+ else ctx.clearRect(0,0,192,108);
+}
+sweepEditor.ontoggle=()=>{if(!sweepEditor.open){endRequest?.abort();endFrame=null;endSheet=null}else showEnd()};
+endView.oninput=()=>{customEnd=Number(endView.value);showEnd();remember()};
+autoEnd.onclick=()=>{customEnd=null;showEnd();remember()};
+function fromURL(){
+ clearPin();
+ requestedTurn=null;lastDisplayed=null;
+ stopMotion(false);
+ const hash=new URLSearchParams(location.hash.slice(1)),query=new URLSearchParams(location.search);
+ const view=hashPosition(hash,'view',numberParam(query,'angle',0,0,40),0,40);
+ const frame=hashPosition(hash,'frame',numberParam(query,'time',205,matchStart,matchEnd),matchStart,matchEnd);
+ for(const [key,input] of Object.entries(sharedFields))input.value=numberParam(query,key,sharedDefaults[key],Number(input.min),Number(input.max));
+ if(Number(trimEnd.value)<Number(trimStart.value))trimEnd.value=trimStart.value;
+ applySharedControls();
+ cameraDetail.checked=hash.get('camera')==='1';
+ clipSpan.value=['short','orbit'].includes(hash.get('span'))?hash.get('span'):'full';
+ sweepTiming.value=hash.get('sweep')==='smooth'?'smooth':'standard';
+ continuation.value=hash.get('cut')==='1'?'cut':'return';
+ const end=hash.get('end');customEnd=end!==null&&/^(?:[0-9]|[1-3][0-9]|40)$/.test(end)?Number(end):null;
+ angle.value=String(view);
+ moment.value=String(bounded(frame,Number(trimStart.value),Number(trimEnd.value)));
+ playSpeed.value=['1','0.5'].includes(hash.get('speed'))?hash.get('speed'):'0.32';labelExportSpeed();
+ movieFormat.value=['portrait','compact'].includes(hash.get('format'))?hash.get('format'):'wide';applyFormat();
+ if(hash.get('edit')==='1'||hasTrim()||Number(cropZoom.value)>100)sweepEditor.open=true;
+ paint();load();restoreComparison(hash);
+}
+function paint(){
+ updateLabels();if(!ready||!quickView.hidden)drawPreview();
+ if(ready&&selected===moment.value&&!orbit.seeking)orbit.currentTime=(Number(angle.value)+.25)/25;
+}
+orbit.addEventListener('seeked',()=>{
+ if(ready&&Math.floor(orbit.currentTime*25)!==Number(angle.value))paint();else if(ready){quickView.hidden=true;observeView()}
+});
+function editParams(){
+ const params=new URLSearchParams({view:angle.value,frame:moment.value});
+ if(playSpeed.value!=='0.32')params.set('speed',playSpeed.value);
+ if(customEnd!==null)params.set('end',customEnd);
+ if(cameraDetail.checked)params.set('camera','1');
+ if(continuation.value==='cut')params.set('cut','1');
+ if(clipSpan.value!=='full')params.set('span',clipSpan.value);
+ if(sweepTiming.value==='smooth')params.set('sweep','smooth');
+ if(movieFormat.value!=='wide')params.set('format',movieFormat.value);
+ return params;
+}
+function remember(){
+ if(location.protocol==='file:')return;
+ const url=new URL(location.href);
+ saveSharedFields(url.searchParams);
+ if(url.searchParams.has('angle'))url.searchParams.set('angle',angle.value);
+ if(url.searchParams.has('time'))url.searchParams.set('time',moment.value);
+ url.hash=editParams();
+ history.replaceState(null,'',url);
+}
+const shareAddress=document.querySelector('#shareAddress'),shareStatus=document.querySelector('#shareStatus');
+document.querySelector('#shareTools').hidden=location.protocol==='file:';
+document.querySelector('#shareView').onclick=async()=>{
+ if(playing)freeze();
+ const url=new URL('shot-orbit.html',location.href),params=editParams(),comparison=window.shotComparisonState();
+ url.searchParams.set('angle',angle.value);url.searchParams.set('time',moment.value);
+ saveSharedFields(url.searchParams);
+ if(comparison)for(const key of ['fixed','edge','real'])params.set(key,comparison[key]);
+ url.hash=params;
+ shareAddress.value=url.href;
+ try{
+  if(navigator.share){await navigator.share({title:'RANGLE · 広州のシュート',url:url.href});shareStatus.textContent='共有しました。'}
+  else{await navigator.clipboard.writeText(url.href);shareStatus.textContent='共有URLをコピーしました。'}
+  shareAddress.hidden=true;
+ }catch(error){
+  if(error.name==='AbortError')return;
+  shareAddress.hidden=false;shareAddress.select();shareStatus.textContent='リンクを選択してコピーできます。';
+ }
+};
+angle.oninput=()=>{requestedTurn=Number(angle.value);if(playing){stopMotion(true);load()}paint()};angle.onchange=remember;
+moment.oninput=()=>{stopMotion(false);updateLabels();clearTimeout(timer);timer=setTimeout(load,90)};
+moment.onchange=()=>{clearTimeout(timer);remember();load()};
+orbit.onpointerdown=e=>{
+ if((!ready&&!previewAvailable())||!e.isPrimary||e.button!==0)return;
+ pointer={id:e.pointerId,x:e.clientX,start:Number(angle.value)};orbit.setPointerCapture(e.pointerId);
+};
+orbit.onpointermove=e=>{
+ if(pointer?.id!==e.pointerId)return;
+ angle.value=String(Math.round(pointer.start+(e.clientX-pointer.x)*55/orbit.clientWidth));requestedTurn=Number(angle.value);paint();
+};
+orbit.onlostpointercapture=()=>{if(pointer){pointer=null;remember()}};
+function fail(){playMotion.disabled=true;ready=false;angle.disabled=!previewAvailable();selected=null;
+ if(previewAvailable()){drawPreview();hint.textContent='プレビューで視点を操作できます。動画は読み込めませんでした。';return}
+ hint.textContent='映像を読み込めませんでした。別の時刻を選ぶか、再読み込みしてください。'}
+async function previewSheet(frame,signal){
+ for(const type of ['avif','webp']){
+  try{
+   const path='shot-previews/'+frame+'.'+type;
+   if(location.protocol==='file:'){
+    const image=new Image();image.src=path;await image.decode();return image;
+   }
+   const response=await fetch(path,{signal});
+   if(!response.ok)throw Error();
+   const url=URL.createObjectURL(await response.blob());
+   try{
+    const image=new Image();image.src=url;await image.decode();return image;
+   }finally{URL.revokeObjectURL(url)}
+  }catch(error){if(signal.aborted||type==='webp')throw error}
+ }
+}
+const rangeChecks=new Map();
+function supportsVideoRanges(path){
+ if(!rangeChecks.has(path)){
+  const check=fetch(path,{method:'HEAD',headers:{Range:'bytes=0-0'}})
+   .then(r=>r.status===206&&/^bytes 0-0\/\d+$/.test(r.headers.get('Content-Range')||''))
+   .catch(()=>{rangeChecks.delete(path);return false});
+  rangeChecks.set(path,check);
+ }
+ return rangeChecks.get(path);
+}
+let sharedEntryPreview=['shared','hold'].includes(new URLSearchParams(location.search).get('entry'));
+async function load(){
+ const frame=moment.value;
+ if(frame===selected)return;
+ loading?.abort();const controller=new AbortController();loading=controller;
+ selected=frame;ready=false;playMotion.disabled=true;angle.disabled=true;hint.textContent=stamp.value+'の視点を読み込んでいます…';
+ const path=quality.value==='lite'?'shot-lite/time-'+frame+'.mp4':orbitPath(frame);
+ sheet=null;previewFrame=null;quickView.hidden=true;
+ try{
+  const showPreview=quality.value==='lite'||sharedEntryPreview;
+  if(showPreview&&!clips.has(path)){
+   try{
+    const image=await previewSheet(frame,controller.signal);
+    if(controller.signal.aborted)return;
+    sheet=image;previewFrame=frame;angle.disabled=false;drawPreview();
+    sharedEntryPreview=false;
+    hint.textContent='左右にドラッグできます。'+(quality.value==='lite'?'540p':'1080p')+'映像を読み込んでいます…';
+   }catch{}
+  }
+  let src=path;
+  if(location.protocol!=='file:'&&!await supportsVideoRanges(path)){
+   if(controller.signal.aborted)return;
+   if(!clips.has(path)){
+    const response=await fetch(path,{signal:controller.signal});if(!response.ok)throw Error();
+    const blob=await response.blob();if(controller.signal.aborted)return;
+    clips.set(path,URL.createObjectURL(blob));
+   }
+   src=clips.get(path);clips.delete(path);clips.set(path,src);
+  }
+  if(controller.signal.aborted)return;
+  orbit.onloadeddata=()=>{
+   if(controller.signal.aborted||orbit.currentSrc!==new URL(src,location.href).href)return;
+   ready=true;angle.disabled=false;playMotion.disabled=false;hint.textContent='左右にドラッグして回り込む。試合の時刻を動かすと、同じ角度でボールを追えます。';paint();
+   while(clips.size>4){const key=clips.keys().next().value;URL.revokeObjectURL(clips.get(key));clips.delete(key)}
+  };
+  orbit.onerror=()=>{if(!controller.signal.aborted)fail()};orbit.src=src;
+ }catch{if(!controller.signal.aborted)fail()}
+}
+function syncTime(seconds){
+ moment.value=String(bounded(matchStart+Math.floor(seconds*8),Number(trimStart.value),Number(trimEnd.value)));updateLabels();
+}
+function stopMotion(capture){
+ if(!playing)return;
+ const visible=!motion.hidden;
+ playing.abort();playing=null;motion.pause();
+ if(callback!==null){motion.cancelVideoFrameCallback(callback);callback=null}
+ if(capture&&visible)syncTime(motion.currentTime);
+ motion.hidden=true;playMotion.textContent='再生';
+}
+function freeze(){
+ stopMotion(true);remember();load();paint();
+}
+function syncPlayback(_,frame){
+ if(!playing||motion.hidden)return;
+ updatePlaybackPosition(frame.mediaTime);
+ if(playing)callback=motion.requestVideoFrameCallback(syncPlayback);
+}
+function updatePlaybackPosition(seconds){
+ if(hasTrim()&&matchStart+Math.floor(seconds*8)>Number(trimEnd.value)){freeze();return}
+ syncTime(seconds);
+}
+motion.ontimeupdate=()=>{if(playing&&!motion.hidden&&!motion.requestVideoFrameCallback)updatePlaybackPosition(motion.currentTime)};
+motion.onended=freeze;motion.onclick=freeze;
+playMotion.onclick=async()=>{
+ clearPin();
+ if(playing){freeze();return}
+ const request=new AbortController();playing=request;syncCameraStill();
+ const view=angle.value,frame=hasTrim()?Number(trimStart.value):Number(moment.value);
+ playMotion.textContent='停止';hint.textContent='選んだ角度の映像を読み込んでいます…';
+ try{
+  const path=quality.value==='lite'?'shot-lite/view-'+view+'.mp4':cameraDetail.checked&&(view==='0'||view==='40')?'shot-originals/cam-'+(view==='0'?'20':'30')+'.mp4':motionPath(view);
+  if(previousView!==path){
+   let src=path;
+   if(location.protocol!=='file:'&&!await supportsVideoRanges(path)){
+    const response=await fetch(path,{signal:request.signal});if(!response.ok)throw Error();
+    const blob=await response.blob();if(request.signal.aborted)return;
+    src=URL.createObjectURL(blob);
+   }
+   if(request.signal.aborted)return;
+   if(motionURL)URL.revokeObjectURL(motionURL);motionURL=src.startsWith('blob:')?src:null;
+   previousView=null;
+   await mediaEvent('loadeddata',request.signal,()=>{motion.src=src;motion.load()});
+   previousView=path;
+  }
+  if(request.signal.aborted)return;
+  const at=!hasTrim()&&frame===matchEnd?0:(frame-matchStart+.125)/8;
+  if(motion.currentTime!==at)await mediaEvent('seeked',request.signal,()=>{motion.currentTime=at});
+  if(request.signal.aborted)return;
+  applyPlaybackSpeed();await motion.play();if(request.signal.aborted)return;
+  syncTime(motion.currentTime);motion.hidden=false;hint.textContent='タップして止めると、その瞬間から回り込めます。';
+  if(motion.requestVideoFrameCallback)callback=motion.requestVideoFrameCallback(syncPlayback);
+ }catch{
+  if(!request.signal.aborted){stopMotion(false);previousView=null;hint.textContent='再生できませんでした。もう一度お試しください。'}
+ }
+};
+function mediaEvent(name,signal,begin,player=motion){
+ signal.throwIfAborted();
+ return new Promise((resolve,reject)=>{
+  const cleanup=()=>{player.removeEventListener(name,done);player.removeEventListener('error',cancel);signal.removeEventListener('abort',cancel)};
+  function done(){cleanup();resolve()}
+  function cancel(){cleanup();reject(Error())}
+  player.addEventListener(name,done);player.addEventListener('error',cancel);signal.addEventListener('abort',cancel);
+  begin();
+ });
+}
+function motionPath(view){
+ return view==='0'?'shot-originals/model-20.mp4':view==='40'?'shot-originals/model-30.mp4':'shot-angle-motion/'+view+'.mp4';
+}
+function orbitPath(frame){return frame==='205'?'shot-orbit-820.mp4':'shot-orbits/'+frame+'.mp4'}
+const saveReplay=document.querySelector('#saveReplay'),exportState=document.querySelector('#exportState');
+const sendReplay=document.querySelector('#sendReplay');
+if(location.protocol==='file:'){saveReplay.hidden=true;exportState.textContent='動画の保存は Start-Demo.cmd から開くと使えます。'}
+const saveOrbitCard=document.querySelector('#saveOrbitCard');
+saveOrbitCard.hidden=location.protocol==='file:';
+saveOrbitCard.onclick=async()=>{
+ if(playing)freeze();
+ const frame=moment.value,view=Number(angle.value),portrait=movieFormat.value==='portrait',crop=cropSettings();
+ saveOrbitCard.disabled=true;exportState.textContent='選んだ瞬間をまとめています…';
+ try{
+  const [template,media,track]=await Promise.all([
+   fetch('shot-orbit-card.html'),fetch(clips.get(orbitPath(frame))||orbitPath(frame)),readTrajectory()
+  ]);
+  if(!template.ok||!media.ok)throw Error();
+  const blob=await media.blob();
+  const data=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);
+  });
+  const page=new DOMParser().parseFromString(await template.text(),'text/html');
+  const title='広州のシュート · '+(Number(frame)/25).toFixed(2)+'秒';
+  page.title=title+' | RANGLE';page.querySelector('h1').textContent=title;
+  const player=page.querySelector('#clip');
+  const focus=track.map((_,index)=>Number((100*cropLeft(track,index,Number(frame)-178)/(1920-portraitWidth)).toFixed(4)));
+  player.dataset.state=JSON.stringify({view,portrait,focus});player.setAttribute('src',data);
+  if(crop.zoom>1){
+   const wrapper=page.createElement('div');wrapper.className='cropFrame';
+   player.before(wrapper);wrapper.append(player);
+   const style=page.createElement('style');
+   style.textContent='.cropFrame{overflow:hidden;margin:auto}.cropFrame:has(.portrait){width:min(100%,350px)}.cropFrame video{transform:scale('+crop.zoom+');transform-origin:'+crop.x+'% '+crop.y+'%}';
+   page.head.append(style);
+  }
+  const url=URL.createObjectURL(new Blob(['<!doctype html>',page.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='RANGLE-orbit-'+frame+'-view'+view+'.html';link.click();countOrbit('export_html');
+  setTimeout(()=>URL.revokeObjectURL(url),60000);exportState.textContent='動かせるHTMLを保存しました。';
+ }catch{exportState.textContent='HTMLを保存できませんでした。もう一度お試しください。'}
+ finally{saveOrbitCard.disabled=false}
+};
+async function publisherCard(portrait){
+ const slot=document.querySelector('.publication'),link=slot.querySelector('a');
+ if(!link||slot.hidden||!slot.dataset.videoDestination)return null;
+ const {default:makeQR}=await import('./vendor/qrcode-generator/qrcode.mjs');
+ const url=new URL(slot.dataset.videoDestination);
+ const label=link.textContent.replace(/ ↗$/,''),organizer=slot.querySelector('span').textContent;
+ const qr=makeQR(0,'M');qr.addData(url.href);qr.make();
+ const card=document.createElement('canvas');card.width=portrait?720:1280;card.height=portrait?1280:800;
+ const g=card.getContext('2d'),cells=qr.getModuleCount(),unit=Math.floor(448/(cells+8));
+ g.fillStyle='#131815';g.fillRect(0,0,card.width,card.height);g.fillStyle='#d9fb75';g.font='italic 900 44px Arial';g.fillText('RANGLE',56,94);
+ g.fillStyle='#c2ccc3';g.font='28px system-ui';g.fillText(organizer,56,305,600);
+ g.fillStyle='#f5f5ed';g.font='bold 48px system-ui';g.fillText(label,56,392,600);
+ g.font='24px system-ui';g.fillText(url.hostname,56,455,600);
+ const side=(cells+8)*unit,x=Math.round((portrait?360:972)-side/2),y=Math.round((portrait?840:400)-side/2);
+ g.fillStyle='white';g.fillRect(x,y,side,side);g.fillStyle='black';
+ for(let row=0;row<cells;row++)for(let col=0;col<cells;col++)if(qr.isDark(row,col))g.fillRect(x+(col+4)*unit,y+(row+4)*unit,unit,unit);
+ return card;
+}
+const previewReplay=document.querySelector('#previewReplay'),review=document.querySelector('#movieReview');
+const finishedMovie=document.querySelector('#finishedMovie'),downloadReview=document.querySelector('#downloadReview');
+previewReplay.hidden=saveReplay.hidden;
+const editAddress=document.querySelector('#editAddress'),editLinkStatus=document.querySelector('#editLinkStatus');
+document.querySelector('#copyEditLink').onclick=async()=>{
+ try{
+  await navigator.clipboard.writeText(editAddress.value);
+  editAddress.hidden=true;editLinkStatus.textContent='編集のリンクをコピーしました。';
+ }catch{
+  editAddress.hidden=false;editAddress.select();editLinkStatus.textContent='リンクを選択してコピーできます。';
+ }
+};
+document.querySelector('#closeReview').onclick=()=>review.close();
+downloadReview.onclick=()=>{countOrbit('export_video');exportState.textContent='動画を保存しました。'};
+review.onclose=()=>{
+ finishedMovie.pause();finishedMovie.removeAttribute('src');finishedMovie.load();
+ if(downloadReview.href)URL.revokeObjectURL(downloadReview.href);downloadReview.removeAttribute('href');
+ previewReplay.focus({preventScroll:true});
+};
+previewReplay.onclick=()=>buildReplay(true);
+saveReplay.onclick=()=>buildReplay(false);
+async function buildReplay(preview){
+ if(playing)freeze();
+ const frame=moment.value,view=angle.value,pivot=Number(frame)-178,index=Number(view);
+ const target=sweepEnd(index),endSuffix=customEnd===null?'':'-to'+target;
+ const continueAtTarget=continuation.value==='cut',speed=Number(playSpeed.value);
+ const portrait=document.querySelector('#movieFormat').value==='portrait';
+ const allViews=sweepTiming.value==='smooth',span=clipSpan.value,crop=cropSettings();
+ const radius=span==='short'?6:span==='orbit'?0:35;
+ const firstFrame=Math.max(Number(trimStart.value)-matchStart,pivot-radius),lastFrame=Math.min(Number(trimEnd.value)-matchStart,pivot+radius);
+ const recorded=cameraDetail.checked;
+ const editUrl=new URL('shot-orbit.html',location.href);
+ const params=editParams();params.set('edit','1');
+ saveSharedFields(editUrl.searchParams);editUrl.hash=params;
+ function recordedView(v){return recorded&&(v===0||v===40)}
+ function playbackPath(v){return recordedView(v)?'shot-originals/cam-'+(v===0?'20':'30')+'.mp4':motionPath(String(v))}
+ const nativeWide=movieFormat.value==='wide';
+ const controller=new AbortController(),signal=controller.signal;
+ const progress=document.querySelector('#movieProgress'),cancel=document.querySelector('#cancelMovie');
+ progress.removeAttribute('value');cancel.disabled=false;progress.hidden=cancel.hidden=false;
+ cancel.onclick=()=>{cancel.disabled=true;controller.abort()};
+ const temporary=[],players=[];saveReplay.disabled=previewReplay.disabled=true;sendReplay.hidden=true;
+ exportState.textContent='回り込み動画を作成中…';
+ async function decoder(path,cached){
+  signal.throwIfAborted();let src=cached;
+  if(!src){
+   const response=await fetch(path,{signal});if(!response.ok)throw Error();
+   src=URL.createObjectURL(await response.blob());temporary.push(src);
+  }
+  const player=document.createElement('video');player.muted=true;player.playsInline=true;players.push(player);
+  await mediaEvent('loadeddata',signal,()=>{player.src=src;player.load()},player);
+  return player;
+ }
+ try{
+  const {recordMotion,offerVideoShare}=await import('./encode-motion.mjs');
+  let card=null,cardUnavailable=false;
+  try{card=await publisherCard(portrait)}catch{cardUnavailable=true}
+  let track;
+  if(portrait)track=await readTrajectory();
+  const finalView=continueAtTarget?target:index;
+  const needStart=firstFrame<pivot||recordedView(index)||(finalView===index&&lastFrame>pivot);
+  const temporal=needStart?await decoder(playbackPath(index),previousView===playbackPath(index)?motionURL:null):null;
+  const afterTemporal=continueAtTarget&&target!==index&&(pivot<lastFrame||recordedView(target))
+   ?await decoder(playbackPath(target),null):temporal;
+  const spatial=await decoder(orbitPath(frame),clips.get(orbitPath(frame)));
+  const canvas=document.createElement('canvas');const width=portrait?720:1280,height=portrait?1280:800;
+  const scale=nativeWide?1.5:1;canvas.width=width*scale;canvas.height=height*scale;
+  const enter=recordedView(index)?7:0,leave=recordedView(finalView)?7:0;
+  // Limit the steepest part of the eased path to one camera step per output frame.
+  const legIntervals=Math.ceil(Math.abs(target-index)*Math.PI/2);
+  const minIntervals=(continueAtTarget?1:2)*legIntervals;
+  let movingIntervals=60-enter-leave;
+  if(allViews){
+   movingIntervals=Math.max(movingIntervals,minIntervals);
+   if(!continueAtTarget&&movingIntervals%2)movingIntervals++;
+  }
+  const sweep=enter+movingIntervals+leave+1;
+  const fps=24,framesPerStep=fps/(25*speed);
+  const lead=Math.round((pivot-firstFrame)*framesPerStep),motionFrames=Math.round((lastFrame-firstFrame)*framesPerStep),tail=motionFrames-lead;
+  const ctx=canvas.getContext('2d');
+  ctx.scale(scale,scale);
+  const playFrames=motionFrames+sweep;
+  async function seekPlayer(player,at){
+   if(player.currentTime!==at)await mediaEvent('seeked',signal,()=>{player.currentTime=at},player);
+  }
+  async function paintMovie(i){
+   if(i>=playFrames){ctx.drawImage(card,0,0);return}
+   const inSweep=i>=lead&&i<lead+sweep;
+   // Sample from the start before the orbit and the end after it, retaining both endpoints.
+   const n=inSweep?pivot:i<lead?firstFrame+Math.floor(i*(pivot-firstFrame)/lead):lastFrame-Math.floor((playFrames-1-i)*(lastFrame-pivot)/tail);
+   const after=i>=lead+sweep;
+   const t=inSweep?Math.max(0,Math.min(1,(i-lead-enter)/(sweep-1-enter-leave))):0;
+   const travel=continueAtTarget?(1-Math.cos(Math.PI*t))/2:Math.sin(Math.PI*t)**2;
+   const viewIndex=inSweep?Math.round(index+(target-index)*travel):after&&continueAtTarget?target:index;
+   const player=inSweep?spatial:after?afterTemporal:temporal,at=inSweep?(viewIndex+.25)/25:(n+.25)/8;
+   await seekPlayer(player,at);
+   const imageHeight=portrait?1160:720;
+   function draw(source){
+    drawCrop(ctx,source,portrait?cropLeft(track,viewIndex,n):0,portrait?portraitWidth:1920,crop,width,imageHeight);
+   }
+   draw(player);
+   if(inSweep){
+    const offset=i-lead;
+    const incoming=enter>0&&offset<enter,outgoing=leave>0&&offset>sweep-1-leave;
+    if(incoming||outgoing){
+     const camera=incoming?temporal:afterTemporal;
+     await seekPlayer(camera,(pivot+.25)/8);
+     ctx.globalAlpha=incoming?1-offset/enter:1-(sweep-1-offset)/leave;
+     draw(camera);ctx.globalAlpha=1;
+    }
+   }
+   ctx.fillStyle='#131815';ctx.fillRect(0,imageHeight,width,height-imageHeight);
+   ctx.fillStyle='#d9fb75';ctx.font='italic 900 29px Arial';ctx.fillText('RANGLE',22,imageHeight+36);
+   ctx.fillStyle='#f5f5ed';ctx.font='20px system-ui';ctx.fillText('広州  ·  '+((178+n)/25).toFixed(2)+'秒',176,imageHeight+35);
+   ctx.font='16px system-ui';
+   if(portrait){
+    ctx.fillText('VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al.',22,imageHeight+72);
+    ctx.fillText('CC BY 4.0 · 4DGS by RANGLE',22,imageHeight+100);
+   }else ctx.fillText('VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · CC BY 4.0 · 4DGS by RANGLE',22,imageHeight+63);
+  }
+  progress.max=playFrames+(card?3*fps:0);progress.value=0;
+  const blob=await recordMotion(canvas,async i=>{
+   signal.throwIfAborted();await paintMovie(i);progress.value=i+1;
+  },progress.max,fps,signal);
+  signal.throwIfAborted();
+  const ext=blob.type.startsWith('video/mp4')?'mp4':'webm',name='RANGLE-shot-'+frame+'-view'+view+endSuffix+(recorded&&(enter||leave)?'-camera':'')+(continueAtTarget?'-cut':'')+(portrait?'-portrait':'')+(speed===0.32?'':'-'+speed+'x')+(allViews?'-smooth':'')+(span==='full'?'':'-'+span)+'.'+ext;
+  const url=URL.createObjectURL(blob);
+  if(preview){
+   editAddress.value=editUrl.href;editAddress.hidden=true;editLinkStatus.textContent='';
+   downloadReview.href=url;downloadReview.download=name;finishedMovie.src=url;
+   document.querySelector('#reviewInfo').textContent=(speed===1?'等速':speed+'倍')+' · '+canvas.width+' × '+canvas.height+' · '+(blob.size/1e6).toFixed(2)+' MB';
+   review.showModal();finishedMovie.play().catch(()=>{});
+   exportState.textContent='仕上がりを確認できます。';
+  }else{
+   const a=document.createElement('a');a.href=url;a.download=name;a.click();countOrbit('export_video');
+   setTimeout(()=>URL.revokeObjectURL(url),60000);exportState.textContent='動画を保存しました。';
+  }
+  if(cardUnavailable)exportState.textContent+=' 案内のQRコードは生成できませんでした。';
+  offerVideoShare(sendReplay,exportState,blob,name,'このシュート');
+ }catch{exportState.textContent=signal.aborted?'動画の作成を中止しました。':'動画を保存できませんでした。ページを開いたまま、もう一度お試しください。'}
+ finally{
+  cancel.onclick=null;progress.hidden=cancel.hidden=true;
+  for(const player of players){player.onerror=null;player.removeAttribute('src');player.load()}
+  for(const url of temporary)URL.revokeObjectURL(url);saveReplay.disabled=previewReplay.disabled=false;
+ }
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)freeze()});
+addEventListener('hashchange',fromURL);fromURL();
+</script></html>
