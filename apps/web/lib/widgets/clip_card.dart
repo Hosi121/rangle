@@ -1416,7 +1416,7 @@ class _ClipCardState extends State<ClipCard> {
                             clip.manifestUrl == clip.freeViewUrl &&
                             _sceneTimeline?.mapping != null,
                         onMomentShareResult: measurement?.recordMomentShare,
-                        compact: true,
+                        compact: compact,
                         sheetWidth: constraints.maxWidth,
                         onCheer: () => unawaited(_cheer()),
                         cheers: _cheers.total,
