@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rangle_web/data/api_clip_repository.dart';
 import 'package:rangle_web/data/clip_repository.dart';
+import 'package:rangle_web/models/clip.dart';
 
 Map<String, Object?> clip() => {
   'id': 'basketball',
@@ -17,6 +18,48 @@ Map<String, Object?> clip() => {
 };
 
 void main() {
+  test('a feed event link requires a reviewed collection and uses the catalog origin', () async {
+    const context = {
+      'event': {'id': 'cup', 'name': '大会', 'kind': 'match'},
+    };
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'clips': [
+            {
+              ...clip(),
+              'id': 'with-event',
+              'context': context,
+              'event_highlights': true,
+            },
+            {...clip(), 'id': 'context-only', 'context': context},
+            {...clip(), 'id': 'no-context', 'event_highlights': true},
+            {
+              ...clip(),
+              'id': 'no-preview',
+              'preview_url': null,
+              'context': context,
+              'event_highlights': true,
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      ),
+    );
+    addTearDown(client.close);
+    final loaded = await ApiClipRepository(
+      endpoint: 'https://example.test/api/v1/clips',
+      client: client,
+    ).load();
+    expect(loaded.map((clip) => clip.eventHighlightsUrl), [
+      Uri.parse('https://example.test/event/cup?channel=feed&after=with-event'),
+      null,
+      null,
+      null,
+    ]);
+  });
+
   test('transport metadata reaches the rendering source without replacing video or unknown codecs', () async {
     for (final codec in [
       'rangle-temporal-rgs1',
@@ -97,7 +140,7 @@ void main() {
       'preview_url': '/assets/game/r1/full/preview.webm',
       'scene_url': '/assets/game/r1/full/scene.json',
     };
-    Future<bool> mapped(Map<String, Object?> data) async {
+    Future<Clip> parsed(Map<String, Object?> data) async {
       final client = MockClient(
         (_) async => http.Response(
           jsonEncode({
@@ -109,13 +152,63 @@ void main() {
       );
       addTearDown(client.close);
       return (await ApiClipRepository(
-            endpoint: 'https://example.test/api/v1/clips',
-            client: client,
-          ).load()).single.playbackMapping !=
-          null;
+        endpoint: 'https://example.test/api/v1/clips',
+        client: client,
+      ).load()).single;
     }
 
-    expect(await mapped(row), isTrue);
+    expect((await parsed(row)).playbackMapping, isNotNull);
+    final upgraded = {
+      ...row,
+      'manifest_url': '/manifests/game/r1.json',
+      'replay_view_revision': 'published-r0',
+    };
+    final compatible = await parsed(upgraded);
+    expect(compatible.revision, 'r1');
+    expect(compatible.sharedViewRevision, 'published-r0');
+    expect(compatible.acceptsSharedView('r1'), isTrue);
+    expect(compatible.acceptsSharedView('unrelated'), isFalse);
+    final featured = await parsed({
+      ...upgraded,
+      'preview_frame_rate': 25,
+      'featured_replay': {'position_ms': 1320, 'label': 'パスの瞬間'},
+      'featured_replay_camera': [.5, .25, -1, 0, .25, 0, 0, -1, 0, 1.45],
+    });
+    expect(
+      featured.featuredReplay?.position,
+      const Duration(milliseconds: 1320),
+    );
+    expect(featured.featuredReplay?.label, 'パスの瞬間');
+    expect(featured.featuredReplay?.camera?.values.last, 1.45);
+    await expectLater(
+      parsed({
+        ...upgraded,
+        'preview_frame_rate': 25,
+        'featured_replay': {'position_ms': 1320, 'label': 'パスの瞬間'},
+        'featured_replay_camera': [0, 1],
+      }),
+      throwsFormatException,
+    );
+    await expectLater(
+      parsed({
+        ...upgraded,
+        'preview_frame_rate': 25,
+        'featured_replay': {'position_ms': -1, 'label': 'パスの瞬間'},
+      }),
+      throwsFormatException,
+    );
+    await expectLater(
+      parsed({...upgraded, 'replay_view_revision': '../r0'}),
+      throwsFormatException,
+    );
+    expect(
+      (await parsed({...row, 'preview_frame_rate': 25})).previewFrameRate,
+      25,
+    );
+    await expectLater(
+      parsed({...row, 'preview_frame_rate': 0}),
+      throwsFormatException,
+    );
     for (final mutation in [
       {'codec': 'unknown'},
       {'revision': 'r2'},
@@ -124,7 +217,7 @@ void main() {
       {'preview_url': '/assets/game/r1/full/preview.webm?unrelated=1'},
       {'scene_url': '/other/scene.json'},
     ]) {
-      expect(await mapped({...row, ...mutation}), isFalse);
+      expect((await parsed({...row, ...mutation})).playbackMapping, isNull);
     }
   });
   test(

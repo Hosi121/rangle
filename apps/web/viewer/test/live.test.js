@@ -27,7 +27,7 @@ function harness() {
   const session = new TemporalSession({ createViewer() { throw new Error('must reuse viewer'); },
     notify: m => messages.push(m), createWorker: () => { const worker = new Worker(); workers.push(worker); return worker; },
     prepareReplacement: () => {
-      const candidate = { mesh: mesh(), material: { setTime() {}, dispose() {} }, disposed: false,
+      const candidate = { mesh: mesh(), material: { setTime(time) { this.time = time; }, dispose() {} }, disposed: false,
         dispose() { this.disposed = true; this.mesh.dispose(); } };
       candidates.push(candidate); return candidate;
     } });
@@ -77,6 +77,85 @@ test('replacement failure preserves the interactive previous mesh and manual pau
   assert.equal(h.oldMesh.disposed, 0);
   assert.equal(h.session.clock.playing, false);
   assert.equal(h.candidates[0].disposed, true);
+  await h.session.dispose();
+});
+
+test('replacement first draws the requested frame with its sorted pose and focus target', async () => {
+  const h = harness(), draws = [];
+  h.session.clock.toggle();
+  h.viewer.render = () => draws.push({
+    mesh: h.viewer.splatMesh, time: h.candidates[0].material.time,
+    camera: h.session.displayCamera.position.toArray(),
+  });
+  const replacement = h.session.replace(manifest(), { initialFrame: 11 });
+  h.camera.position.set(9, 8, 7);
+  h.target.set(6, 5, 4);
+  const worker = h.workers[0];
+  worker.emit(model);
+  assert.equal(worker.messages.at(-1).time, Math.fround(.44));
+  assert.equal(h.viewer.splatMesh, h.oldMesh);
+  assert.deepEqual(draws, []);
+  h.target.set(4, 5, 6);
+  sorted(worker);
+  assert.equal(await replacement, true);
+  assert.deepEqual(draws, [{ mesh: h.candidates[0].mesh, time: Math.fround(.44), camera: [9, 8, 7] }]);
+  assert.equal(h.session.clock.value(), .44);
+  assert.equal(h.session.position, .44);
+  assert.deepEqual(h.session.captureView().slice(0, 6), [9, 8, 7, 6, 5, 4]);
+  await h.session.dispose();
+});
+
+test('same asset replacements share work only when they start on the same frame', async () => {
+  const h = harness(), next = manifest();
+  assert.equal(await h.session.replace(next, { initialFrame: 20 }), false);
+  const first = h.session.replace(next, { initialFrame: 2 });
+  const second = h.session.replace(next, { initialFrame: 3 });
+  assert.notEqual(first, second);
+  assert.equal(h.session.replace(next, { initialFrame: 3 }), second);
+  h.workers[0].emit(model);
+  sorted(h.workers[0]);
+  assert.equal(await first, true);
+  h.workers[1].emit(model);
+  assert.equal(h.workers[1].messages.at(-1).time, Math.fround(.12));
+  sorted(h.workers[1]);
+  assert.equal(await second, true);
+  await h.session.dispose();
+});
+
+test('prefetched model waits to build a mesh and sorts the requested frame with the current camera', async () => {
+  const h = harness(), controller = new AbortController(), oldWorker = h.session.worker;
+  h.session.clock.toggle();
+  const activate = h.session.prepareNext(manifest(), { signal: controller.signal });
+  const worker = h.workers[0];
+  worker.emit(model);
+  assert.equal(worker.messages.length, 1);
+  assert.equal(h.candidates.length, 0);
+  assert.equal(h.viewer.splatMesh, h.oldMesh);
+  h.camera.position.set(6, 5, 4);
+
+  const replacement = activate(11);
+  await flush();
+  assert.equal(worker.messages.at(-1).time, Math.fround(.44));
+  sorted(worker);
+  assert.equal(await replacement, true);
+  assert.equal(h.oldMesh.disposed, 1);
+  assert.equal(oldWorker.terminated, 1);
+  assert.deepEqual(h.session.displayCamera.position.toArray(), [6, 5, 4]);
+  controller.abort();
+  assert.equal(worker.terminated, 0);
+  assert.equal(h.viewer.splatMesh, h.candidates[0].mesh);
+  await h.session.dispose();
+});
+
+test('cancelled decoded prefetch never allocates a mesh or evicts the current one', async () => {
+  const h = harness(), controller = new AbortController();
+  const activate = h.session.prepareNext(manifest(), { signal: controller.signal });
+  h.workers[0].emit(model);
+  controller.abort();
+  assert.equal(await activate(2), false);
+  assert.equal(h.workers[0].terminated, 1);
+  assert.equal(h.candidates.length, 0);
+  assert.equal(h.viewer.splatMesh, h.oldMesh);
   await h.session.dispose();
 });
 

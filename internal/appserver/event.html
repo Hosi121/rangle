@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="{{.Event.Name}}のハイライト。動画を長押しすると、角度を変えられます。">
+  <meta property="og:title" content="{{.Event.Name}}のハイライト">
+  <meta property="og:description" content="{{.Event.Name}}のハイライト。動画を長押しすると、角度を変えられます。">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RANGLE">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:url" content="{{.URL}}">
+  <meta property="og:image" content="{{.Image}}">
+  <meta property="og:image:alt" content="{{.Event.Name}}のハイライト">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{.URL}}">
+  <title>{{.Event.Name}}のハイライト | RANGLE</title>
+  <script src="/event-assets/measure.js" defer></script>
+  <script src="/event-assets/share.js" defer></script>
+  <style>
+    :root { color-scheme: dark; background: #12110f; color: #f0eae0; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: inherit; }
+    :is(a, button, summary, input):focus-visible { outline: 3px solid #ff8246; outline-offset: 4px; }
+    [hidden] { display: none !important; }
+    .wrap { width: min(100% - 40px, 880px); margin-inline: auto; }
+    .masthead { display: flex; gap: 20px; justify-content: space-between; align-items: baseline; padding-block: 22px; border-bottom: 1px solid #514a40; }
+    .wordmark { font: italic 900 24px/1 system-ui, sans-serif; letter-spacing: -.06em; text-decoration: none; }
+    .official { font-size: .9rem; text-underline-offset: 4px; }
+    .event { padding-block: clamp(30px, 5vw, 48px) 28px; }
+    h1 { margin: 0; max-width: 22ch; font-size: clamp(2rem, 5vw, 4rem); font-weight: 800; line-height: 1.12; letter-spacing: -.05em; overflow-wrap: anywhere; }
+    .event p { margin: 14px 0 0; color: #c9beaf; line-height: 1.5; }
+    .event .place { margin: 0 0 10px; color: #ff995f; font-size: .95rem; }
+    .event-sharing { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 17px; }
+    .event-sharing button { min-height: 44px; padding: 6px 13px; border: 1px solid #786252; border-radius: 3px; background: #2a251f; color: #fff0e2; font: inherit; font-weight: 700; cursor: pointer; }
+    .event-sharing button:hover { border-color: #ff995f; }
+    .event-sharing button:disabled { opacity: .65; cursor: default; }
+    .event-sharing p { margin: 0; font-size: .9rem; }
+    .event-sharing details { flex-basis: 100%; min-width: 0; margin-top: 9px; }
+    .event-sharing summary { width: fit-content; min-height: 36px; cursor: pointer; }
+    .event-sharing input { display: block; width: 100%; max-width: 540px; padding: 9px; border: 1px solid #786252; border-radius: 3px; background: #2a251f; color: #fff0e2; font: inherit; }
+    .highlights { margin: 0; padding: 0 0 66px; list-style: none; }
+    .highlights li { border-bottom: 1px solid #514a40; }
+    .highlights a { display: grid; grid-template-columns: minmax(88px, 21%) minmax(0, 1fr) auto; gap: clamp(10px, 3vw, 28px); align-items: center; min-height: 58px; padding-block: 12px; text-decoration: none; }
+    .highlights img { display: block; width: 100%; height: auto; aspect-ratio: 1200/630; object-fit: cover; background: #2a251f; }
+    .highlights strong { font-size: clamp(1rem, 2.7vw, 1.5rem); line-height: 1.4; overflow-wrap: anywhere; }
+    .highlights small { display: block; color: #c9beaf; font-size: .8rem; font-weight: 500; }
+    .highlights .moment-time { color: #ffb181; font-variant-numeric: tabular-nums; }
+    .highlights .play { color: #ff995f; font-weight: 700; white-space: nowrap; }
+    .highlights a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+    .highlights a.no-poster .card-text { grid-column: span 2; }
+    .highlights li:first-child a { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; padding-top: 0; padding-bottom: 18px; }
+    .highlights li:first-child img { grid-column: span 2; }
+    .highlights li:first-child .no-poster .card-text { grid-column: auto; }
+    .organizer { border-top: 1px solid #514a40; padding-block: 16px 28px; font-size: .9rem; color: #e5d5c5; }
+  </style>
+</head>
+<body data-event-id="{{.ID}}" data-channel="{{.Channel}}">
+  <header class="wrap masthead">
+    <a class="wordmark" href="/demo/" aria-label="RANGLEのフィード">RANGLE</a>
+    {{if .Event.InformationURL}}<a class="official" data-event-action="information_clicked" href="{{.Event.InformationURL}}" rel="noreferrer">{{.Event.InformationLabel}}</a>{{end}}
+  </header>
+  <main class="wrap">
+    <div class="event">
+      {{if or .Event.Date .Event.Venue}}<p class="place">{{.Event.Date}}{{if and .Event.Date .Event.Venue}}　{{end}}{{.Event.Venue}}</p>{{end}}
+      <h1>{{.Event.Name}}</h1>
+      <p>動画を長押しすると、角度を変えられます。</p>
+      <div class="event-sharing">
+        <button type="button" id="event-share" hidden>大会を共有</button>
+        <button type="button" id="event-copy" hidden>大会リンクをコピー</button>
+        <p id="event-share-status" role="status" hidden></p>
+        <details id="event-share-link">
+          <summary>大会リンク</summary>
+          <input type="text" value="{{.ShareURL}}" readonly aria-label="大会の共有リンク">
+        </details>
+      </div>
+    </div>
+    <ul class="highlights" aria-label="ハイライト">
+      {{range $index, $clip := .Clips}}<li>
+        <a href="{{$clip.Link}}" data-event-action="clip_selected" data-clip-id="{{$clip.ID}}"{{if not $clip.Poster}} class="no-poster"{{end}}>
+          {{if $clip.Poster}}<img src="{{$clip.Poster}}" alt="" width="1200" height="630"{{if $index}} loading="lazy"{{end}}>{{end}}
+          <div class="card-text">
+            {{if $clip.Earlier}}<small>ひとつ前の映像</small>{{end}}
+            {{if $clip.ReplayLabel}}<strong>{{$clip.ReplayLabel}}</strong><small class="moment-time">{{$clip.ReplaySeconds}}秒から</small>
+            {{else}}<strong>{{$clip.Title}}</strong>{{end}}
+          </div>
+          <span class="play" aria-hidden="true">見る ›</span>
+        </a>
+      </li>{{end}}
+    </ul>
+  </main>
+  {{if .OrganizerURL}}<footer class="wrap organizer"><a href="{{.OrganizerURL}}"{{if .OrganizerTracked}} data-event-action="organizer_link_clicked"{{end}}>自分の大会でRANGLEを使う</a></footer>{{end}}
+</body>
+</html>

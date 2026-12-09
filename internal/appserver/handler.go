@@ -24,10 +24,14 @@ const (
 )
 
 type Config struct {
-	UIRoot       string
-	SceneDir     string // Optional; must be supplied together with SceneID.
-	SceneID      string
-	PreviewPaths []string // Catalog-declared local videos that retain their root URLs.
+	UIRoot              string
+	SceneDir            string // Optional; must be supplied together with SceneID.
+	SceneID             string
+	PreviewPaths        []string // Catalog-declared local videos that retain their root URLs.
+	ShareOrigin         string
+	OrganizerContactURL string
+	ShareClip           func(id string) (ShareClip, bool)
+	EventCollections    map[string]EventCollection
 }
 
 type asset struct {
@@ -47,6 +51,10 @@ type asset struct {
 // Call Close after all HTTP requests have drained, normally after Server.Shutdown.
 type Handler struct {
 	assets     map[string]asset
+	share      *sharePage
+	organizer  *organizerPage
+	eventPages map[string]map[string][]byte
+	nextReplay map[string]eventReplayNext
 	files      []*os.File
 	closeOnce  sync.Once
 	closeError error
@@ -63,6 +71,28 @@ func New(config Config) (*Handler, error) {
 	if err := h.loadUI(config.UIRoot, config.PreviewPaths); err != nil {
 		h.Close()
 		return nil, fmt.Errorf("load UI: %w", err)
+	}
+	var err error
+	h.organizer, err = loadOrganizerPage(h.assets[organizerPath], config.OrganizerContactURL)
+	if err != nil {
+		h.Close()
+		return nil, err
+	}
+	if config.ShareOrigin != "" {
+		h.share, err = h.newSharePage(config.ShareOrigin, config.ShareClip)
+		if err != nil {
+			h.Close()
+			return nil, err
+		}
+		h.eventPages, err = h.renderEventCollections(config.EventCollections)
+		if err != nil {
+			h.Close()
+			return nil, err
+		}
+		if len(h.eventPages) > 0 {
+			h.assets[eventMeasurementPath] = asset{data: eventMeasurement, name: "measure.js"}
+			h.assets[eventSharingPath] = asset{data: eventSharing, name: "share.js"}
+		}
 	}
 	if config.SceneDir != "" {
 		if err := h.loadScene(config.SceneDir, config.SceneID); err != nil {
@@ -263,6 +293,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			io.WriteString(w, "ok\n")
 		}
+		return
+	}
+	if h.share != nil && r.URL.EscapedPath() == "/demo/" && h.serveSharePage(w, r) {
+		return
+	}
+	if h.organizer != nil && r.URL.EscapedPath() == organizerPath && h.serveOrganizerPage(w, r) {
+		return
+	}
+	if variants, ok := h.eventPages[r.URL.EscapedPath()]; ok {
+		writeShareHTML(w, r, eventVariant(variants, r.URL.Query()))
 		return
 	}
 	item, ok := h.assets[r.URL.Path]

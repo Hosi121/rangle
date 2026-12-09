@@ -26,3 +26,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/samples/basketball.webm
+    - assets/fonts/LICENSE-Roboto.txt
+    - assets/fonts/OFL-RangleJapaneseUI.txt
+    - assets/fonts/NOTICE.txt
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.woff2
+    - family: Rangle Japanese UI
+      fonts:
+        - asset: assets/fonts/RangleJapaneseUI-Regular.woff2

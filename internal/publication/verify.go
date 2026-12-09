@@ -101,6 +101,11 @@ func verify(ctx context.Context, opts Options, origin *url.URL, fetch fetchAsset
 			previous[e.Manifest.ClipID] = e
 		}
 	}
+	previousProofs, err := previousReplayProofs(opts, fetch != nil)
+	if err != nil {
+		return nil, err
+	}
+	receipt.PreviousReceiptSHA256 = opts.PreviousReceiptSHA256
 	approved := map[string]Approval{}
 	retained := map[string]Retained{}
 	allFiles := map[string]Proof{}
@@ -164,6 +169,11 @@ func verify(ctx context.Context, opts Options, origin *url.URL, fetch fetchAsset
 			if existed && old.Manifest.Revision == revision {
 				return nil, fmt.Errorf("existing revision %q cannot be republished or changed; use explicit retention", id)
 			}
+			if e.ReplayViewRevision != "" && e.ReplayViewRevision != revision {
+				if err := verifyReplayViewReuse(e, old, a, previousProofs[id]); err != nil {
+					return nil, fmt.Errorf("clip %q: %w", id, err)
+				}
+			}
 			if err := verifyEntry(ctx, e, a, origin, root, fetch); err != nil {
 				return nil, fmt.Errorf("clip %q: %w", id, err)
 			}
@@ -208,7 +218,7 @@ func validateApproval(a Approval) error {
 	if len(a.Files) == 0 || len(a.Files) > 64 {
 		return fmt.Errorf("revision needs 1..64 public files")
 	}
-	prefix := "/assets/" + a.ClipID + "/" + a.Revision + "/full/"
+	prefix := "/assets/" + a.ClipID + "/" + a.Revision + "/"
 	for filename, p := range a.Files {
 		if p.Bytes <= 0 || !validHash(p.SHA256) {
 			return fmt.Errorf("invalid file size/SHA256")
@@ -217,7 +227,10 @@ func validateApproval(a Approval) error {
 		switch {
 		case filename == "/manifests/"+a.ClipID+"/"+a.Revision+".json":
 		case strings.HasPrefix(filename, prefix):
-			name := strings.TrimPrefix(filename, prefix)
+			quality, name, _ := strings.Cut(strings.TrimPrefix(filename, prefix), "/")
+			if quality != "full" && quality != "lite" {
+				return fmt.Errorf("file %q is outside public artifact allowlist", filename)
+			}
 			switch name {
 			case "model.rgs":
 				limit = maxModel
@@ -226,6 +239,9 @@ func validateApproval(a Approval) error {
 			case "metrics.json":
 				limit = 256 << 10
 			case "preview.webm":
+				if quality != "full" {
+					return fmt.Errorf("preview belongs to the full representation")
+				}
 				limit = 16 << 20
 			default:
 				if indexedModelName.MatchString(name) {
@@ -236,7 +252,7 @@ func validateApproval(a Approval) error {
 					limit = 256 << 10
 					break
 				}
-				if !heldoutName.MatchString(name) {
+				if quality != "full" || !heldoutName.MatchString(name) {
 					return fmt.Errorf("file %q is outside public artifact allowlist", filename)
 				}
 				limit = 4 << 20
@@ -297,18 +313,43 @@ func checkRoot(ctx context.Context, root string, expected map[string]Proof) erro
 func verifyEntry(ctx context.Context, e entry, a Approval, origin *url.URL, root *os.Root, fetch fetchAsset) error {
 	m := e.Manifest
 	segmented := m.Codec == segmentedCodec
-	if (m.Codec != "rangle-temporal-rgs1" && !segmented) || len(m.Representations) != 1 || m.Representations[0].ID != "full" {
-		return fmt.Errorf("new publication supports one full RGS1 representation")
+	paired := len(m.Representations) == 2
+	if (m.Codec != "rangle-temporal-rgs1" && !segmented) || len(m.Representations) < 1 ||
+		len(m.Representations) > 2 || m.Representations[0].ID != "full" ||
+		(paired && (!segmented || m.Representations[1].ID != "lite")) {
+		return fmt.Errorf("publication needs full RGS1, with optional lite for segmented clips")
 	}
-	r := m.Representations[0]
-	prefix := "/assets/" + m.ClipID + "/" + m.Revision + "/full/"
-	if r.InitURL != prefix+"scene.json" || len(r.Segments) == 0 || (!segmented && len(r.Segments) != 1) || (segmented && len(r.Segments) < 2) {
-		return fmt.Errorf("scene/model must share the exact clip revision and profile")
+	base := "/assets/" + m.ClipID + "/" + m.Revision + "/"
+	prefix := base + "full/"
+	full := m.Representations[0]
+	if paired && m.Representations[1].BitrateBPS >= full.BitrateBPS {
+		return fmt.Errorf("lite advertised bitrate must be below full")
 	}
-	for i, segment := range r.Segments {
-		model, _ := segmentNames(i)
-		if segment.URL != prefix+model {
-			return fmt.Errorf("segment %d has a noncanonical model path", i)
+	required := map[string]bool{m.URL(): true, prefix + "preview.webm": true}
+	for _, r := range m.Representations {
+		tier := base + r.ID + "/"
+		if r.InitURL != tier+"scene.json" || (!segmented && len(r.Segments) != 1) || (segmented && len(r.Segments) < 2) {
+			return fmt.Errorf("%s scene/model must share the exact clip revision and profile", r.ID)
+		}
+		if a.Files[r.InitURL].Bytes != r.InitSizeBytes {
+			return fmt.Errorf("%s transport and approval initialization proofs differ", r.ID)
+		}
+		required[r.InitURL] = true
+		for i, segment := range r.Segments {
+			model, metrics := segmentNames(i)
+			if segment.URL != tier+model {
+				return fmt.Errorf("%s segment %d has a noncanonical model path", r.ID, i)
+			}
+			if paired && float64(segment.SizeBytes)*8/segment.DurationSeconds > float64(r.BitrateBPS)+1e-6 {
+				return fmt.Errorf("%s segment %d exceeds its advertised bitrate", r.ID, i)
+			}
+			if r.ID == "lite" && segment.SizeBytes >= full.Segments[i].SizeBytes {
+				return fmt.Errorf("lite segment %d must be smaller than full", i)
+			}
+			if a.Files[segment.URL] != (Proof{segment.SizeBytes, segment.SHA256}) {
+				return fmt.Errorf("%s transport and approval proofs differ at segment %d", r.ID, i)
+			}
+			required[segment.URL], required[tier+metrics] = true, true
 		}
 	}
 	for _, pair := range [][2]string{{e.SceneURL, prefix + "scene.json"}, {e.PreviewURL, prefix + "preview.webm"}} {
@@ -320,14 +361,6 @@ func verifyEntry(ctx context.Context, e entry, a Approval, origin *url.URL, root
 	if !strings.Contains(e.Description, a.Attribution) || !strings.Contains(a.Attribution, a.License) {
 		return fmt.Errorf("catalog description lacks approved attribution/license")
 	}
-	required := map[string]bool{m.URL(): true, prefix + "scene.json": true, prefix + "preview.webm": true}
-	for i, segment := range r.Segments {
-		model, metrics := segmentNames(i)
-		required[prefix+model], required[prefix+metrics] = true, true
-		if a.Files[segment.URL] != (Proof{segment.SizeBytes, segment.SHA256}) {
-			return fmt.Errorf("transport and approval proofs differ at segment %d", i)
-		}
-	}
 	for filename := range required {
 		if _, ok := a.Files[filename]; !ok {
 			return fmt.Errorf("missing proof for %s", filename)
@@ -337,9 +370,6 @@ func verifyEntry(ctx context.Context, e entry, a Approval, origin *url.URL, root
 		if !required[filename] && !heldoutName.MatchString(path.Base(filename)) {
 			return fmt.Errorf("unreferenced public artifact %s", filename)
 		}
-	}
-	if a.Files[r.InitURL].Bytes != r.InitSizeBytes {
-		return fmt.Errorf("transport and approval initialization proofs differ")
 	}
 	names := make([]string, 0, len(a.Files))
 	for filename := range a.Files {
@@ -389,11 +419,11 @@ func verifyEntry(ctx context.Context, e entry, a Approval, origin *url.URL, root
 		return fmt.Errorf("standalone manifest differs from catalog")
 	}
 	if segmented {
-		if err := validateSegmentedModels(files, e, a, prefix); err != nil {
+		if err := validateSegmentedModels(files, e, a, origin, prefix); err != nil {
 			return err
 		}
 	} else {
-		if err := validateSceneModel(files[prefix+"scene.json"], files[prefix+"model.rgs"], files[prefix+"metrics.json"], e, a); err != nil {
+		if err := validateSceneModel(files[prefix+"scene.json"], files[prefix+"model.rgs"], files[prefix+"metrics.json"], e, a, 0); err != nil {
 			return err
 		}
 		model := files[prefix+"model.rgs"]

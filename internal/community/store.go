@@ -41,10 +41,23 @@ type Counts struct {
 }
 
 type Comment struct {
-	ID        string    `json:"id" firestore:"id"`
-	Author    User      `json:"author" firestore:"author"`
-	Text      string    `json:"text" firestore:"text"`
-	CreatedAt time.Time `json:"created_at" firestore:"created_at"`
+	ReplyTo    string    `json:"reply_to,omitempty" firestore:"reply_to,omitempty"`
+	ReplayTime string    `json:"replay_time,omitempty" firestore:"replay_time,omitempty"`
+	ReplayView string    `json:"replay_view,omitempty" firestore:"replay_view,omitempty"`
+	ID         string    `json:"id" firestore:"id"`
+	Author     User      `json:"author" firestore:"author"`
+	Text       string    `json:"text" firestore:"text"`
+	CreatedAt  time.Time `json:"created_at" firestore:"created_at"`
+}
+
+func (c Comment) sameSubmission(other Comment) bool {
+	return c.Author.ID == other.Author.ID && c.Text == other.Text && c.ReplayTime == other.ReplayTime && c.ReplayView == other.ReplayView && c.ReplyTo == other.ReplyTo
+}
+
+type DiscoveryCursor struct {
+	Clip string `json:"clip"`
+	ID   string `json:"id"`
+	Time string `json:"t"`
 }
 
 type CommentCursor struct {
@@ -66,5 +79,7 @@ type Store interface {
 	Counts(context.Context, string) (Counts, error)
 	AddComment(context.Context, string, Comment) (Comment, error)
 	Comments(context.Context, string, *CommentCursor, int) ([]Comment, error)
+	Comment(context.Context, string, string) (Comment, error)
+	Discoveries(context.Context, string, *DiscoveryCursor, int) ([]Comment, error)
 	DeleteComment(context.Context, string, string, string) error
 }

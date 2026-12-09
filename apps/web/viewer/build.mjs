@@ -11,7 +11,7 @@ const notices = await Promise.all([
 ].map(async ([name, path]) => `${name}\n\n${await readFile(new URL(path, import.meta.url), 'utf8')}`));
 await build({
   entryPoints: { viewer: 'src/index.js', 'private-preview': 'src/private-preview.js', delivery: 'src/delivery.js', 'frame-worker': 'src/frame-worker.js',
-    'temporal-worker': 'src/temporal-worker.js' },
+    'temporal-worker': 'src/temporal-worker.js', 'prewarm': 'src/prewarm.js' },
   bundle: true, format: 'esm', minify: true,
   legalComments: 'eof', outdir: '../web/viewer',
   plugins: [{

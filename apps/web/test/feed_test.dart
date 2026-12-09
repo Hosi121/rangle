@@ -46,6 +46,17 @@ class BufferedScene extends FakeViewer {
   }
 }
 
+class StartupScene extends FakeViewer {
+  Duration? predictedPosition;
+  double? previewFrameRate;
+
+  @override
+  void configureReplayStartup(Duration? position, double? previewFrameRate) {
+    predictedPosition = position;
+    this.previewFrameRate = previewFrameRate;
+  }
+}
+
 class TestRepository implements ClipRepository {
   TestRepository(this.loadClips);
   final Future<List<Clip>> Function() loadClips;
@@ -112,6 +123,36 @@ double? feedPage(WidgetTester tester) => tester
     .page;
 
 void main() {
+  testWidgets('ordinary feed long press supplies the current replay time', (
+    tester,
+  ) async {
+    final video = FakeViewer(), scene = StartupScene();
+    await pumpApp(
+      tester,
+      repository: TestRepository(
+        () async => [
+          Clip(
+            id: 'shot',
+            title: 'シュート',
+            sport: 'バスケットボール',
+            description: '広州',
+            previewUrl: Uri.parse('https://example.invalid/shot.webm'),
+            sceneUrl: Uri.parse('https://example.invalid/scene.json'),
+            previewFrameRate: 25,
+          ),
+        ],
+      ),
+      viewerFactory: (_) => video,
+      sceneFactory: (_) => scene,
+    );
+    const position = Duration(milliseconds: 7840);
+    await video.seek(position);
+    await tester.longPress(find.byKey(const Key('immersive-hold-area')));
+    await tester.pumpAndSettle();
+    expect(scene.predictedPosition, position);
+    expect(scene.previewFrameRate, 25);
+    expect(find.text('動画に戻る'), findsOneWidget);
+  });
   testWidgets(
     'explicit entry button also enters while the pointer stays down',
     (tester) async {
@@ -225,52 +266,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'mobile media fills the viewport with controls over the surface',
-    (tester) async {
-      await pumpApp(
-        tester,
-        repository: const DemoClipRepository(),
-        viewerFactory: (_) => FakeViewer(),
-      );
-      final player = tester.getRect(find.byKey(const Key('feed-player')));
-      final media = tester.getRect(find.byKey(const Key('real-video-surface')));
-      expect(player.size, const Size(390, 844));
-      expect(media, player);
+  testWidgets('mobile media can switch between a cropped and full-width view', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      repository: const DemoClipRepository(),
+      viewerFactory: (_) => FakeViewer(),
+    );
+    final player = tester.getRect(find.byKey(const Key('feed-player')));
+    final media = tester.getRect(find.byKey(const Key('real-video-surface')));
+    expect(player.size, const Size(390, 844));
+    expect(media.width, closeTo(player.width * 1.6, .01));
+    expect(media.top, greaterThan(player.top));
+    expect(media.bottom, lessThan(player.bottom));
+    await tester.tap(find.text('全体表示'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byKey(const Key('real-video-surface'))).width,
+      player.width,
+    );
+    expect(
+      player.contains(
+        tester.getCenter(find.byKey(const Key('video-playback-surface'))),
+      ),
+      isTrue,
+    );
+    expect(
+      player.contains(tester.getCenter(find.text('VRU Basketball'))),
+      isTrue,
+    );
+    expect(find.textContaining('CC BY 4.0'), findsNothing);
+    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d+ / \d+\+?$')), findsNothing);
+    await tester.tap(iconButton('概要'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CC BY 4.0'), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
       expect(
-        player.contains(
-          tester.getCenter(find.byKey(const Key('video-playback-surface'))),
-        ),
-        isTrue,
+        tester
+            .getSemantics(find.byType(SelectableText))
+            .getSemanticsData()
+            .label,
+        contains('CC BY 4.0'),
       );
-      expect(
-        player.contains(tester.getCenter(find.text('VRU Basketball'))),
-        isTrue,
-      );
-      expect(find.textContaining('CC BY 4.0'), findsNothing);
-      expect(find.byIcon(Icons.info_outline), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^\d+ / \d+\+?$')), findsNothing);
-      await tester.tap(iconButton('概要'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('CC BY 4.0'), findsOneWidget);
-      final semantics = tester.ensureSemantics();
-      try {
-        await tester.pump();
-        expect(
-          tester
-              .getSemantics(find.byType(SelectableText))
-              .getSemanticsData()
-              .label,
-          contains('CC BY 4.0'),
-        );
-      } finally {
-        semantics.dispose();
-      }
-      await tester.tap(iconButton('閉じる'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('CC BY 4.0'), findsNothing);
-    },
-  );
+    } finally {
+      semantics.dispose();
+    }
+    await tester.tap(iconButton('閉じる'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CC BY 4.0'), findsNothing);
+  });
 
   testWidgets(
     'GS overlay and full source details remain usable at text scale 2',
@@ -304,25 +352,24 @@ void main() {
     },
   );
 
-  testWidgets(
-    'desktop keeps one centered portrait player with overlay navigation',
-    (tester) async {
-      await pumpApp(tester, size: const Size(1440, 900));
-      final player = tester.getRect(find.byKey(const Key('feed-player')));
-      expect(player.height, 900);
-      expect(player.width, closeTo(900 * 9 / 16, .01));
-      expect(player.center.dx, 720);
-      expect(find.byType(ListTile), findsNothing);
-      expect(find.byIcon(Icons.info_outline), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^\d+ / \d+\+?$')), findsNothing);
-      await tester.tap(iconButton('次のハイライト'));
-      await tester.pumpAndSettle();
-      await tester.tap(iconButton('次のハイライト'));
-      await tester.pumpAndSettle();
-      expect(feedPage(tester), 2);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('desktop gives the centered player a landscape viewing area', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1440, 900));
+    final player = tester.getRect(find.byKey(const Key('feed-player')));
+    expect(player.height, 900);
+    expect(player.width, 1200);
+    expect(player.center.dx, 720);
+    expect(find.byType(ListTile), findsNothing);
+    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d+ / \d+\+?$')), findsNothing);
+    await tester.tap(iconButton('次のハイライト'));
+    await tester.pumpAndSettle();
+    await tester.tap(iconButton('次のハイライト'));
+    await tester.pumpAndSettle();
+    expect(feedPage(tester), 2);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('catalog load failures recover through reload', (tester) async {
     var calls = 0;
@@ -508,7 +555,7 @@ void main() {
   );
 
   testWidgets(
-    'charged hold waits for the actual frame; return is immediate and navigation locks',
+    'long press waits for the actual frame, then opens paused without an animation delay',
     (tester) async {
       final video = FakeViewer(), scene = BufferedScene();
       await pumpApp(
@@ -525,10 +572,10 @@ void main() {
       final gesture = await tester.startGesture(
         tester.getCenter(find.byKey(const Key('immersive-hold-area'))),
       );
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 350));
       await gesture.up();
-      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      expect(find.text('別の角度を読み込み中'), findsOneWidget);
       expect(find.text('動画に戻る'), findsNothing);
       expect(video.value.playing, isFalse);
       expect(
@@ -545,12 +592,10 @@ void main() {
       expect(find.text('動画に戻る'), findsNothing);
       scene.acknowledgeFrame();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 240));
-      expect(find.text('動画に戻る'), findsNothing);
-      await tester.pump(const Duration(milliseconds: 3000));
       await tester.pump();
       expect(find.text('動画に戻る'), findsOneWidget);
-      expect(scene.value.playing, isTrue);
+      expect(find.text('ドラッグで角度を変える'), findsOneWidget);
+      expect(scene.value.playing, isFalse);
       expect(video.disposed, isFalse);
       await tester.drag(
         find.byKey(const Key('highlight-feed')),
@@ -572,7 +617,7 @@ void main() {
   );
 
   testWidgets(
-    'short tap and early release do not enter; cancelled scene cannot complete later',
+    'short tap and release before the hold threshold never load a scene',
     (tester) async {
       final video = FakeViewer();
       final scenes = <FakeViewer>[];
@@ -594,12 +639,10 @@ void main() {
       expect(scenes, isEmpty);
       final hold = await tester.startGesture(tester.getCenter(area));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 200));
       await hold.up();
-      scenes.single.becomeReady();
       await tester.pumpAndSettle();
-      expect(scenes.single.disposed, isTrue);
-      expect(video.value.playing, isTrue);
+      expect(scenes, isEmpty);
+      expect(video.value.playing, isFalse);
       expect(find.text('動画に戻る'), findsNothing);
       expect(
         tester.widget<IconButton>(iconButton('次のハイライト')).onPressed,
@@ -631,7 +674,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(scenes.single.disposed, isTrue);
       expect(video.disposed, isFalse);
-      expect(find.textContaining('自由視点を表示できませんでした'), findsOneWidget);
+      expect(find.text('別の角度を読み込めませんでした。'), findsOneWidget);
       await tester.tap(find.text('自由視点を再試行'));
       await tester.pump();
       expect(scenes, hasLength(2));

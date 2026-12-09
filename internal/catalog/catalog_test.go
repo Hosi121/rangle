@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,6 +47,71 @@ func TestCatalogCopiesManifests(t *testing.T) {
 	fresh := c.Manifests()
 	if fresh[0].ClipID != "clip-0" || fresh[0].Representations[0].Segments[0].URL == "/changed" {
 		t.Fatal("mutable manifest escaped catalog snapshot")
+	}
+}
+
+func TestFeaturedReplayUsesThePublishedFrameAndRemainsInTheFeed(t *testing.T) {
+	var fixture struct {
+		Version int    `json:"version"`
+		Clips   []clip `json:"clips"`
+	}
+	if err := json.Unmarshal([]byte(fixtureJSON(t, 1)), &fixture); err != nil {
+		t.Fatal(err)
+	}
+	entry := &fixture.Clips[0]
+	m := &entry.Manifest
+	m.Codec = "rangle-temporal-rgs1"
+	m.Representations = m.Representations[:1]
+	m.Representations[0].Segments = m.Representations[0].Segments[:1]
+	m.Representations[0].Segments[0].DurationSeconds = 1.96
+	prefix := "/assets/" + m.ClipID + "/" + m.Revision + "/full/"
+	entry.SceneURL, entry.PreviewURL, entry.PreviewFrameRate = prefix+"scene.json", prefix+"preview.webm", 25
+	position := 1320
+	camera := []float64{.5, .25, -1, 0, .25, 0, 0, -1, 0, 1.45}
+	entry.FeaturedReplay = &FeaturedReplay{PositionMS: &position, Label: "パスの瞬間", Camera: camera}
+	encoded := func() string {
+		t.Helper()
+		data, err := json.Marshal(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	loaded := mustCatalog(t, encoded())
+	metadata, ok := loaded.Metadata(m.ClipID)
+	if !ok || metadata.FeaturedReplay == nil || *metadata.FeaturedReplay.PositionMS != 1320 {
+		t.Fatal("featured replay missing from metadata")
+	}
+	*metadata.FeaturedReplay.PositionMS = 0
+	metadata.FeaturedReplayCamera[0] = 0
+	handler, err := NewHandler(loaded, "https://media.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []string{"/api/v1/clips", "/api/v1/clips/" + m.ClipID} {
+		result := httptest.NewRecorder()
+		handler.ServeHTTP(result, httptest.NewRequest("GET", route, nil))
+		if result.Code != 200 || !strings.Contains(result.Body.String(), `"featured_replay":{"position_ms":1320,"label":"パスの瞬間"},"featured_replay_camera":[0.5,0.25,-1,0,0.25,0,0,-1,0,1.45]`) {
+			t.Fatalf("%s missing featured replay: %s", route, result.Body.String())
+		}
+	}
+	for _, invalid := range []int{-1, 1321, 2000} {
+		position = invalid
+		if _, err := Load(strings.NewReader(encoded())); err == nil {
+			t.Fatalf("accepted invalid featured time %d", invalid)
+		}
+	}
+	position = 1320
+	for _, invalid := range [][]float64{{0, 1}, {0, 0, 0, 0, 0, 0, 0, -1, 0, 1}, {.5, .25, -1, 0, .25, 0, 0, -1, 0, 5}} {
+		entry.FeaturedReplay.Camera = invalid
+		if _, err := Load(strings.NewReader(encoded())); err == nil {
+			t.Fatalf("accepted invalid featured camera %v", invalid)
+		}
+	}
+	entry.FeaturedReplay.Camera = camera
+	entry.PreviewURL = "https://other.example.test" + entry.PreviewURL
+	if _, err := Load(strings.NewReader(encoded())); err == nil {
+		t.Fatal("accepted a differently bound preview")
 	}
 }
 

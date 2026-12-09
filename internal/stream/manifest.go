@@ -53,7 +53,7 @@ func (m Manifest) URL() string {
 // Validate rejects ambiguous timelines and unadvertised dependency assumptions.
 // Version 1 supports local absolute asset paths and independent segments only.
 func (m Manifest) Validate() error {
-	if m.Version != Version || !validID(m.ClipID) || !validID(m.Revision) || strings.TrimSpace(m.Codec) == "" {
+	if m.Version != Version || !ValidID(m.ClipID) || !ValidID(m.Revision) || strings.TrimSpace(m.Codec) == "" {
 		return fmt.Errorf("invalid manifest version, identity, or codec")
 	}
 	if len(m.Representations) == 0 {
@@ -61,7 +61,7 @@ func (m Manifest) Validate() error {
 	}
 	ids := make(map[string]bool)
 	for _, r := range m.Representations {
-		if !validID(r.ID) || ids[r.ID] {
+		if !ValidID(r.ID) || ids[r.ID] {
 			return fmt.Errorf("invalid or duplicate representation %q", r.ID)
 		}
 		ids[r.ID] = true
@@ -105,7 +105,8 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-func validID(value string) bool {
+// ValidID reports whether a manifest or replay identifier fits the wire format.
+func ValidID(value string) bool {
 	if len(value) == 0 || len(value) > 64 {
 		return false
 	}

@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 
+import 'replay_camera.dart';
+
 /// Focused media time and explicit play intent survive replacement of a player.
 @immutable
 class PlaybackState {
-  const PlaybackState(this.position, this.playing);
+  const PlaybackState(this.position, this.playing, {this.camera});
   final Duration position;
   final bool playing;
+  final ReplayCamera? camera;
 }
 
 @immutable

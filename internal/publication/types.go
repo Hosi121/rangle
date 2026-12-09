@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Hosi121/rangle/internal/catalog"
+	"github.com/Hosi121/rangle/internal/sports"
 	"github.com/Hosi121/rangle/internal/stream"
 )
 
@@ -58,13 +60,17 @@ type Ledger struct {
 }
 
 type entry struct {
-	Title       string          `json:"title"`
-	Sport       string          `json:"sport"`
-	Description string          `json:"description"`
-	Tags        []string        `json:"tags,omitempty"`
-	PreviewURL  string          `json:"preview_url,omitempty"`
-	SceneURL    string          `json:"scene_url,omitempty"`
-	Manifest    stream.Manifest `json:"manifest"`
+	Title              string                  `json:"title"`
+	Sport              string                  `json:"sport"`
+	Description        string                  `json:"description"`
+	Tags               []string                `json:"tags,omitempty"`
+	PreviewURL         string                  `json:"preview_url,omitempty"`
+	PreviewFrameRate   float64                 `json:"preview_frame_rate,omitempty"`
+	ReplayViewRevision string                  `json:"replay_view_revision,omitempty"`
+	FeaturedReplay     *catalog.FeaturedReplay `json:"featured_replay,omitempty"`
+	SceneURL           string                  `json:"scene_url,omitempty"`
+	Manifest           stream.Manifest         `json:"manifest"`
+	Context            *sports.Context         `json:"context,omitempty"`
 }
 
 type document struct {
@@ -102,6 +108,7 @@ type Receipt struct {
 	CatalogSHA256         string         `json:"catalog_sha256"`
 	ApprovalsSHA256       string         `json:"approvals_sha256"`
 	PreviousCatalogSHA256 string         `json:"previous_catalog_sha256,omitempty"`
+	PreviousReceiptSHA256 string         `json:"previous_receipt_sha256,omitempty"`
 	Checked               []CheckedClip  `json:"checked"`
 	Retained              []RetainedClip `json:"retained"`
 	Removed               []RemovedClip  `json:"removed"`
@@ -110,13 +117,15 @@ type Receipt struct {
 }
 
 type Options struct {
-	CatalogPath         string
-	ApprovalsPath       string
-	Root                string
-	Origin              string
-	PreviousCatalogPath string
-	PreviousSHA256      string
-	Remote              bool
+	CatalogPath           string
+	ApprovalsPath         string
+	Root                  string
+	Origin                string
+	PreviousCatalogPath   string
+	PreviousSHA256        string
+	PreviousReceiptPath   string
+	PreviousReceiptSHA256 string
+	Remote                bool
 }
 
 func hash(data []byte) string {

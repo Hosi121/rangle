@@ -23,7 +23,7 @@ func ValidateLiveScene(sceneData, model []byte, title, source, license string, d
 		return fmt.Errorf("invalid live duration")
 	}
 	e := entry{Title: title, Manifest: stream.Manifest{Representations: []stream.Representation{{Segments: []stream.Segment{{DurationSeconds: duration}}}}}}
-	if err := validateSceneData(sceneData, e, Approval{SourceURL: source, License: license}); err != nil {
+	if err := validateSceneData(sceneData, e, Approval{SourceURL: source, License: license}, 0); err != nil {
 		return err
 	}
 	var s scene

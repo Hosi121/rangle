@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Hosi121/rangle/internal/sports"
 	"github.com/Hosi121/rangle/internal/stream"
 )
 
@@ -60,6 +61,146 @@ func TestSegmentedPublicationUsesRealGateWithoutChangingModelBytes(t *testing.T)
 		if err := ValidateTemporalModel(f.files[f.prefix+model], 2, 25); err != nil {
 			t.Fatalf("segment %d cannot decode independently: %v", i, err)
 		}
+	}
+}
+
+func newPairedFixture(t *testing.T) (*fixture, string) {
+	t.Helper()
+	f := newSegmentedFixture(t)
+	litePrefix := strings.Replace(f.prefix, "/full/", "/lite/", 1)
+	f.doc.Clips[0].Context = &sports.Context{Event: &sports.Event{ID: "test-cup", Name: "Test Cup", Kind: "match"}}
+	m := &f.doc.Clips[0].Manifest
+	full := m.Representations[0]
+	lite := full
+	lite.ID, lite.InitURL, lite.BitrateBPS = "lite", litePrefix+"scene.json", 0
+	lite.Segments = append([]stream.Segment(nil), full.Segments...)
+	f.files[lite.InitURL] = bytes.Clone(f.files[full.InitURL])
+	for i := range lite.Segments {
+		model, metrics := segmentNames(i)
+		raw := f.files[f.prefix+model]
+		var compressed bytes.Buffer
+		z := gzip.NewWriter(&compressed)
+		// A one-point fixture needs no column transposition.
+		if _, err := z.Write(raw[32:]); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		packed := append(bytes.Clone(raw[:32]), compressed.Bytes()...)
+		copy(packed, "RANGL4Z1")
+		s := &lite.Segments[i]
+		s.URL, s.SizeBytes, s.SHA256 = litePrefix+model, int64(len(packed)), hash(packed)
+		lite.BitrateBPS = max(lite.BitrateBPS, int64(math.Ceil(float64(s.SizeBytes)*8/s.DurationSeconds)))
+		f.files[s.URL] = packed
+		f.files[litePrefix+metrics] = bytes.Clone(f.files[f.prefix+metrics])
+		f.changeJSON(litePrefix+metrics, func(m map[string]any) {
+			m["model_bytes"], m["model_sha256"] = len(packed), hash(packed)
+		})
+		// A larger reference also gives the fixtures a real size difference
+		// after the gzip headers are counted on these tiny models.
+		fullModel := append(bytes.Clone(raw), raw[32:]...)
+		binary.LittleEndian.PutUint32(fullModel[8:12], 2)
+		f.files[f.prefix+model] = fullModel
+		full.Segments[i].SizeBytes, full.Segments[i].SHA256 = int64(len(fullModel)), hash(fullModel)
+		f.changeJSON(f.prefix+metrics, func(m map[string]any) {
+			m["model_bytes"], m["model_sha256"] = len(fullModel), hash(fullModel)
+			m["raw_model_bytes"], m["raw_model_sha256"] = len(fullModel), hash(fullModel)
+		})
+	}
+	m.Representations = append(m.Representations, lite)
+	f.save()
+	return f, litePrefix
+}
+
+func setSharedFixturePreview(f *fixture, litePrefix, preview string) {
+	f.changeJSON(f.prefix+"scene.json", func(m map[string]any) {
+		m["timeline"] = map[string]any{"previewUrl": preview, "previewStartSeconds": 0, "sceneStartSeconds": 0}
+	})
+	f.files[litePrefix+"scene.json"] = bytes.Clone(f.files[f.prefix+"scene.json"])
+	f.doc.Clips[0].Manifest.Representations[1].InitSizeBytes = int64(len(f.files[litePrefix+"scene.json"]))
+}
+
+func TestPairedPublicationVerifiesBothQualitiesAndTheSharedPreview(t *testing.T) {
+	f, lite := newPairedFixture(t)
+	setSharedFixturePreview(f, lite, "../full/preview.webm")
+	f.save()
+	r, err := f.verify()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Scope != "local" || r.CheckedFiles != 12 || len(r.Checked) != 1 ||
+		r.Checked[0].Approval.Files[lite+"model-00001.rgs"].SHA256 != hash(f.files[lite+"model-00001.rgs"]) {
+		t.Fatalf("paired files are missing from the receipt: %+v", r)
+	}
+	modified := bytes.Clone(f.files[lite+"model-00001.rgs"])
+	modified[len(modified)-1] ^= 1
+	f.write(filepath.Join(f.opts.Root, lite, "model-00001.rgs"), modified)
+	if _, err := f.verify(); err == nil || !strings.Contains(err.Error(), "size/SHA256 mismatch") {
+		t.Fatalf("expected a file-proof error after modifying the lightweight bytes: %v", err)
+	}
+}
+
+func TestPairedPublicationChecksGlobalReplayFocusTrack(t *testing.T) {
+	for _, firstFrame := range []int{1, 3} {
+		f, lite := newPairedFixture(t)
+		f.changeJSON(f.prefix+"scene.json", func(m map[string]any) {
+			m["camera"].(map[string]any)["replayFocusTrack"] = map[string]any{
+				"firstFrame": firstFrame, "positions": [][]float64{{.1, .2, .3}, {.2, .1, .3}},
+			}
+		})
+		full := f.files[f.prefix+"scene.json"]
+		f.files[lite+"scene.json"] = bytes.Clone(full)
+		for i := range f.doc.Clips[0].Manifest.Representations {
+			f.doc.Clips[0].Manifest.Representations[i].InitSizeBytes = int64(len(full))
+		}
+		f.save()
+		_, err := f.verify()
+		if firstFrame == 1 && err != nil {
+			t.Fatalf("track crossing the block boundary: %v", err)
+		}
+		if firstFrame == 3 && (err == nil || !strings.Contains(err.Error(), "invalid replay focus track coverage")) {
+			t.Fatalf("track extending past the video: %v", err)
+		}
+	}
+}
+
+func TestPairedPublicationRejectsMismatchedRenditions(t *testing.T) {
+	for _, tt := range []struct {
+		name, expected string
+		change         func(*fixture, string)
+	}{
+		{"different camera", "scene differs", func(f *fixture, lite string) {
+			f.changeJSON(lite+"scene.json", func(m map[string]any) { m["camera"].(map[string]any)["fovYDegrees"] = 41 })
+			f.doc.Clips[0].Manifest.Representations[1].InitSizeBytes = int64(len(f.files[lite+"scene.json"]))
+		}},
+		{"preview resolves to a different tier", "shared preview", func(f *fixture, lite string) {
+			setSharedFixturePreview(f, lite, "preview.webm")
+		}},
+		{"different segment input", "different source input", func(f *fixture, lite string) {
+			f.changeJSON(lite+"metrics-00001.json", func(m map[string]any) { m["input_sha256"] = strings.Repeat("c", 64) })
+		}},
+		{"understated bitrate", "exceeds its advertised bitrate", func(f *fixture, _ string) {
+			f.doc.Clips[0].Manifest.Representations[1].BitrateBPS = 1
+		}},
+		{"lite is not a smaller model", "must be smaller than full", func(f *fixture, lite string) {
+			model := bytes.Clone(f.files[f.prefix+"model.rgs"])
+			f.files[lite+"model.rgs"] = model
+			r := &f.doc.Clips[0].Manifest.Representations[1]
+			r.BitrateBPS, r.Segments[0].SizeBytes, r.Segments[0].SHA256 = 15000, int64(len(model)), hash(model)
+		}},
+		{"unreferenced lightweight model", "unreferenced public artifact", func(f *fixture, lite string) {
+			f.files[lite+"model-00002.rgs"] = bytes.Clone(f.files[lite+"model.rgs"])
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, lite := newPairedFixture(t)
+			tt.change(f, lite)
+			f.save()
+			if _, err := f.verify(); err == nil || !strings.Contains(err.Error(), tt.expected) {
+				t.Fatalf("expected %q for %s, got %v", tt.expected, tt.name, err)
+			}
+		})
 	}
 }
 

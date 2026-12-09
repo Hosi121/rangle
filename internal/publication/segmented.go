@@ -1,9 +1,12 @@
 package publication
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
+	"path"
 	"regexp"
 
 	"github.com/Hosi121/rangle/internal/stream"
@@ -24,9 +27,10 @@ func segmentNames(index int) (string, string) {
 	return fmt.Sprintf("model-%05d.rgs", index), fmt.Sprintf("metrics-%05d.json", index)
 }
 
-func validateSegmentedModels(files map[string][]byte, e entry, a Approval, prefix string) error {
+func validateSegmentedModels(files map[string][]byte, e entry, a Approval, origin *url.URL, prefix string) error {
+	sceneData := files[prefix+"scene.json"]
 	var s scene
-	if err := decode(files[prefix+"scene.json"], &s); err != nil {
+	if err := decode(sceneData, &s); err != nil {
 		return fmt.Errorf("segmented scene: %w", err)
 	}
 	if s.FrameCount < 2 || s.FrameCount > 15000 || !finite(s.FrameRate) || s.FrameRate <= 0 || s.FrameRate > 240 {
@@ -38,28 +42,52 @@ func validateSegmentedModels(files map[string][]byte, e entry, a Approval, prefi
 	coverage := float64(s.FrameCount) / s.FrameRate
 	local := e
 	local.Manifest = stream.Manifest{Representations: []stream.Representation{{Segments: []stream.Segment{{DurationSeconds: float64(s.FrameCount-1) / s.FrameRate}}}}}
-	segments := e.Manifest.Representations[0].Segments
-	for i, segment := range segments {
-		if math.Abs(segment.DurationSeconds-coverage) > 1e-6 || math.Abs(segment.StartSeconds-float64(i)*coverage) > 1e-6 {
-			return fmt.Errorf("segment %d coverage differs from shared scene clock", i)
+	renditions := e.Manifest.Representations
+	inputs := make([]string, len(renditions[0].Segments))
+	for _, r := range renditions {
+		if !bytes.Equal(files[r.InitURL], sceneData) {
+			return fmt.Errorf("%s scene differs from the full representation", r.ID)
 		}
-		modelName, metricsName := segmentNames(i)
-		metrics := files[prefix+metricsName]
-		if err := validateSceneModel(files[prefix+"scene.json"], files[prefix+modelName], metrics, local, a); err != nil {
-			return fmt.Errorf("segment %d: %w", i, err)
+		if len(renditions) > 1 && s.Timeline != nil {
+			// The same relative string can target a different video in lite/.
+			init := origin.ResolveReference(&url.URL{Path: r.InitURL})
+			linked, err := init.Parse(s.Timeline.PreviewURL)
+			if err != nil {
+				return fmt.Errorf("%s scene has an invalid preview URL", r.ID)
+			}
+			preview, err := assetPath(linked.String(), origin)
+			if err != nil || preview != prefix+"preview.webm" {
+				return fmt.Errorf("%s scene must reference the shared preview", r.ID)
+			}
 		}
-		// Existing metrics checks retain wire/raw SHA, local sample times and
-		// approved source/license. Window input hashes may legitimately differ.
-		var binding struct {
-			Index *int     `json:"segment_index"`
-			Start *float64 `json:"global_start_seconds"`
-		}
-		if err := json.Unmarshal(metrics, &binding); err != nil || binding.Index == nil || binding.Start == nil ||
-			*binding.Index != segment.Index || !finite(*binding.Start) || *binding.Start < 0 || math.Abs(*binding.Start-segment.StartSeconds) > 1e-6 {
-			return fmt.Errorf("segment %d metrics lack matching global binding", i)
+		tier := path.Dir(r.InitURL) + "/"
+		for i, segment := range r.Segments {
+			if math.Abs(segment.DurationSeconds-coverage) > 1e-6 || math.Abs(segment.StartSeconds-float64(i)*coverage) > 1e-6 {
+				return fmt.Errorf("%s segment %d coverage differs from shared scene clock", r.ID, i)
+			}
+			_, metricsName := segmentNames(i)
+			metrics := files[tier+metricsName]
+			if err := validateSceneModel(sceneData, files[segment.URL], metrics, local, a, len(inputs)*s.FrameCount); err != nil {
+				return fmt.Errorf("%s segment %d: %w", r.ID, i, err)
+			}
+			// Compare the input across qualities, not across independent windows.
+			var binding struct {
+				Index *int     `json:"segment_index"`
+				Start *float64 `json:"global_start_seconds"`
+				Input string   `json:"input_sha256"`
+			}
+			if err := json.Unmarshal(metrics, &binding); err != nil || binding.Index == nil || binding.Start == nil ||
+				*binding.Index != segment.Index || !finite(*binding.Start) || *binding.Start < 0 || math.Abs(*binding.Start-segment.StartSeconds) > 1e-6 {
+				return fmt.Errorf("%s segment %d metrics lack matching global binding", r.ID, i)
+			}
+			if r.ID == "full" {
+				inputs[i] = binding.Input
+			} else if binding.Input != inputs[i] {
+				return fmt.Errorf("%s segment %d has a different source input", r.ID, i)
+			}
 		}
 	}
 	// The ordinary video covers all N samples of all intervals. This remains
 	// an EBML/timestamp gate, not proof of successful video frame decoding.
-	return validateWebM(files[prefix+"preview.webm"], len(segments)*s.FrameCount, float32At(files[prefix+"model.rgs"][20:24]))
+	return validateWebM(files[prefix+"preview.webm"], len(inputs)*s.FrameCount, float32At(files[prefix+"model.rgs"][20:24]))
 }

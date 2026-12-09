@@ -40,6 +40,7 @@ func TestApplicationOverloadSharesAPICapacityAndPreservesHealthAndMedia(t *testi
 	writeFile(t, filepath.Join(ui, "index.html"), []byte("Web app"))
 	writeFile(t, filepath.Join(ui, "quality-previews/clip.webm"), []byte("preview bytes"))
 	cfg.Web = appserver.Config{UIRoot: ui}
+	cfg.SharePilotClips = "demo"
 	store := &blockingSessions{Store: community.NewMemoryStore(), entered: make(chan struct{}, serverlimit.MaxConcurrentAPIRequests)}
 	cfg.CommunityStore = store
 	app, err := newApplication(cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -102,6 +103,13 @@ func TestApplicationOverloadSharesAPICapacityAndPreservesHealthAndMedia(t *testi
 	}
 	if store.calls.Load() != serverlimit.MaxConcurrentAPIRequests {
 		t.Fatal("overloaded request reached dependency", store.calls.Load())
+	}
+	measurement := httptest.NewRequest(http.MethodPost, server.URL+sharePilotPath, strings.NewReader(`{"clip_id":"demo","stage":"opened"}`))
+	measurement.Header.Set("Content-Type", "application/json")
+	answer := httptest.NewRecorder()
+	app.ServeHTTP(answer, measurement)
+	if answer.Code != http.StatusNoContent {
+		t.Fatalf("playback capacity blocked measurement: %d", answer.Code)
 	}
 	for target, expected := range map[string]string{
 		"/healthz": "ok\n", "/health": "ok\n", "/": "Product entry", "/demo/": "Web app",
@@ -175,5 +183,71 @@ func TestApplicationOverloadSharesAPICapacityAndPreservesHealthAndMedia(t *testi
 		case <-time.After(5 * time.Second):
 			t.Fatal("canceled HTTP request leaked")
 		}
+	}
+}
+
+type heldPilotBody struct {
+	io.Reader
+	entered chan<- struct{}
+	release <-chan struct{}
+}
+
+func (body *heldPilotBody) Read(p []byte) (int, error) {
+	if body.entered != nil {
+		body.entered <- struct{}{}
+		body.entered = nil
+		<-body.release
+	}
+	return body.Reader.Read(p)
+}
+
+func TestPilotOverloadDoesNotBlockFeed(t *testing.T) {
+	cfg, _, _ := publishedFixture(t)
+	cfg.SharePilotClips = "demo"
+	app, err := newApplication(cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+	active := make(chan struct{}, serverlimit.MaxConcurrentAPIRequests)
+	release := make(chan struct{})
+	done := make(chan int, cap(active))
+	defer func() {
+		close(release)
+		for range cap(active) {
+			if code := <-done; code != http.StatusNoContent {
+				t.Errorf("in-flight report status: %d", code)
+			}
+		}
+	}()
+	const valid = `{"clip_id":"demo","stage":"opened"}`
+	post := func(body io.Reader) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://rangle.test"+sharePilotPath, body)
+		r.Header.Set("Content-Type", "application/json")
+		return r
+	}
+	for range cap(active) {
+		go func() {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, post(&heldPilotBody{strings.NewReader(valid), active, release}))
+			done <- w.Code
+		}()
+	}
+	for range cap(active) {
+		select {
+		case <-active:
+		case <-time.After(2 * time.Second):
+			t.Fatal("reports did not reach the measurement handler")
+		}
+	}
+	additional := httptest.NewRecorder()
+	app.ServeHTTP(additional, post(strings.NewReader(valid)))
+	if additional.Code != http.StatusServiceUnavailable || additional.Header().Get("Retry-After") != "1" {
+		t.Fatalf("measurement did not reject excess concurrency: %d", additional.Code)
+	}
+	feed := httptest.NewRecorder()
+	app.ServeHTTP(feed, httptest.NewRequest(http.MethodGet, "https://rangle.test/api/v1/clips", nil))
+	if feed.Code != http.StatusOK {
+		t.Fatalf("measurement capacity blocked feed: %d", feed.Code)
 	}
 }

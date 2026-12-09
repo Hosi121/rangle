@@ -101,10 +101,13 @@ func (s *MemoryStore) AddComment(_ context.Context, clip string, c Comment) (Com
 		s.comments[clip] = map[string]Comment{}
 	}
 	if old, ok := s.comments[clip][c.ID]; ok {
-		if old.Author.ID != c.Author.ID || old.Text != c.Text {
+		if !old.sameSubmission(c) {
 			return Comment{}, ErrConflict
 		}
 		return old, nil
+	}
+	if c.ReplyTo != "" && s.comments[clip][c.ReplyTo].ReplayTime == "" {
+		return Comment{}, ErrNotFound
 	}
 	s.comments[clip][c.ID] = c
 	return c, nil
@@ -128,6 +131,36 @@ func (s *MemoryStore) Comments(_ context.Context, clip string, after *CommentCur
 		rows = rows[:limit]
 	}
 	return rows, nil
+}
+func (s *MemoryStore) Discoveries(_ context.Context, clip string, after *DiscoveryCursor, limit int) ([]Comment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rows []Comment
+	for _, c := range s.comments[clip] {
+		if c.ReplayTime == "" || (after != nil && (c.ReplayTime < after.Time || c.ReplayTime == after.Time && c.ID <= after.ID)) {
+			continue
+		}
+		rows = append(rows, c)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].ReplayTime == rows[j].ReplayTime {
+			return rows[i].ID < rows[j].ID
+		}
+		return rows[i].ReplayTime < rows[j].ReplayTime
+	})
+	if len(rows) > limit {
+		rows = rows[:limit]
+	}
+	return rows, nil
+}
+func (s *MemoryStore) Comment(_ context.Context, clip, id string) (Comment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.comments[clip][id]
+	if !ok {
+		return Comment{}, ErrNotFound
+	}
+	return row, nil
 }
 func (s *MemoryStore) DeleteComment(_ context.Context, clip, id, user string) error {
 	s.mu.Lock()

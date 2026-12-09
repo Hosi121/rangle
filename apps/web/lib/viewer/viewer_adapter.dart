@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 
@@ -6,10 +7,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../sharing/share_clip.dart' show ReplayShareImage;
 import 'playback_state.dart';
 export 'playback_state.dart';
 
 enum ViewerStatus { loading, ready, error }
+
+enum ViewerOrbitDirection { left, right, up, down }
+
+typedef PausedReplayProgress = ({
+  bool orbited,
+  bool motionRequested,
+  bool motionDrawn,
+});
 
 @immutable
 class ViewerValue {
@@ -108,8 +118,26 @@ abstract class ViewerAdapter extends ChangeNotifier
   Future<bool> updateSource(Uri source, {String? sha256}) async => false;
   void configureTransportIdentity(Map<String, String>? identity) {}
   void configureContinuity(Uri preview, PreviewSceneMapping? mapping) {}
+  void configureReplayStartup(Duration? position, double? previewFrameRate) {}
+  void configurePreviewFrameRate(double? frameRate) {}
+  bool get supportsKeyboardOrbit => false;
+  void orbitWithKeyboard(ViewerOrbitDirection direction) {}
+  void orbitFromDrag(Offset delta) {}
+  bool get supportsReplayFocus => false;
+  bool? get ballReplayFocused => null;
+  bool? get wideReplay => null;
+  bool get sharedViewDrawn => false;
+  PausedReplayProgress? get pausedReplayProgress => null;
+  bool get tracksOrbit => false;
+  bool get hasOrbited => false;
+  void setReplayFocus(bool focused) {}
+  void setWideReplay(bool wide) {}
   Future<PlaybackState> capturePlayback() async =>
       PlaybackState(value.position, value.playIntent ?? value.playing);
+  Future<PlaybackState> captureSharePlayback() => capturePlayback();
+  bool get supportsReplayImage => false;
+  Future<ReplayShareImage?> captureReplayImage(PlaybackState expected) async =>
+      null;
   Future<bool> restorePlayback(PlaybackState state) async {
     await seek(state.position);
     if (value.canPlay && value.playing != state.playing) await togglePlayback();
@@ -154,6 +182,7 @@ class VideoPreviewAdapter extends ViewerAdapter {
   Future<void>? _restoreRunner;
   bool _initializing = true;
   bool _playIntent = false;
+  double? _previewFrameRate;
 
   @override
   @override
@@ -305,13 +334,53 @@ class VideoPreviewAdapter extends ViewerAdapter {
   });
 
   @override
+  void configurePreviewFrameRate(double? frameRate) {
+    _previewFrameRate =
+        frameRate != null &&
+            frameRate.isFinite &&
+            frameRate >= 1 &&
+            frameRate <= 240
+        ? frameRate
+        : null;
+  }
+
+  Duration _seekTime(Duration position, Duration end) {
+    final rate = _previewFrameRate;
+    if (rate == null || position <= Duration.zero || position >= end) {
+      return position;
+    }
+    final frame =
+        position.inMicroseconds * rate / Duration.microsecondsPerSecond;
+    final distance =
+        (frame - frame.round()).abs() * Duration.microsecondsPerSecond / rate;
+    if (distance > .51) return position;
+    // Web media seeks are millisecond-based. Seeking inside the sample
+    // avoids selecting the previous frame at a floating-point boundary.
+    const margin = Duration(milliseconds: 1);
+    return position + margin < end ? position + margin : position;
+  }
+
+  @override
   Future<void> seek(Duration position) =>
-      _perform(() => _controller.seekTo(position));
+      _perform(() => _controller.seekTo(_seekTime(position, value.duration)));
 
   @override
   Future<PlaybackState> capturePlayback() async {
     try {
       final position = await _controller.position;
+      final rate = _previewFrameRate;
+      if (position != null && rate != null) {
+        const unit = Duration.microsecondsPerSecond;
+        final seekFrame = (position.inMicroseconds * rate / unit).floor();
+        final lastFrame =
+            (_controller.value.duration.inMicroseconds * rate / unit).ceil() -
+            1;
+        final frame = lastFrame < 0
+            ? seekFrame
+            : math.min(seekFrame, lastFrame);
+        final micros = (frame * Duration.microsecondsPerSecond / rate).round();
+        return PlaybackState(Duration(microseconds: micros), _playIntent);
+      }
       return PlaybackState(position ?? value.position, _playIntent);
     } on Object {
       return super.capturePlayback();
@@ -348,7 +417,7 @@ class VideoPreviewAdapter extends ViewerAdapter {
             : target.position > end
             ? end
             : target.position;
-        await _controller.seekTo(position);
+        await _controller.seekTo(_seekTime(position, end));
         if (_disposed) return;
         if (!identical(completion, _restoration)) continue;
         if (target.playing && _visible) {

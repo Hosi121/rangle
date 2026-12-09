@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -99,6 +100,68 @@ func TestAccountSessionLifecycle(t *testing.T) {
 			t.Fatal("login discloses account existence")
 		}
 	}
+}
+
+func TestDiscoveryCommentRetainsItsMomentAcrossRetriesAndPublicRead(t *testing.T) {
+	h, _ := testHandler()
+	cookie := registerUser(t, h, "owner")
+	path := "/api/v1/clips/basketball/comments"
+	body := `{"request_id":"00112233445566778899aabbccddeeff","text":"目配せ","replay_time":"560","replay_view":"r1.AAAAAAAAAAAAAIA_AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPw"}`
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{body, 201}, {body, 201}, {strings.Replace(body, "560", "561", 1), 409},
+		{strings.Replace(body, "560", "-1", 1), 400},
+		{strings.Replace(body, "560", "", 1), 400},
+		{strings.Replace(body, "r1.", "r1.!", 1), 400},
+	} {
+		r, data := call(t, h, "POST", path, tc.body, cookie, nil)
+		if r.StatusCode != tc.want {
+			t.Fatalf("%d, want %d: %s", r.StatusCode, tc.want, data)
+		}
+	}
+	r, data := call(t, h, "GET", path, "", nil, nil)
+	if r.StatusCode != 200 || bytes.Count(data, []byte(`"replay_time":"560"`)) != 1 || !bytes.Contains(data, []byte("r1.AAAAAAAAAAAAAIA_AAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPw")) {
+		t.Fatalf("public reading lost the discovery: %s", data)
+	}
+}
+
+func TestReplyBoundToDiscoveryInSameClip(t *testing.T) {
+	h, store := testHandler()
+	cookie := registerUser(t, h, "owner")
+	parent := Comment{ID: strings.Repeat("a", 32), ReplayTime: "1000", Author: User{ID: "first"}}
+	_, err := store.AddComment(context.Background(), "basketball", parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"request_id":"00112233445566778899aabbccddeeff","text":"横から","replay_time":"1200","reply_to":"` + parent.ID + `"}`
+	post := func(clip, payload string, want int) {
+		r, data := call(t, h, "POST", "/api/v1/clips/"+clip+"/comments", payload, cookie, nil)
+		if r.StatusCode != want {
+			t.Fatalf("%d, want %d: %s", r.StatusCode, want, data)
+		}
+		if want == 201 && !bytes.Contains(data, []byte(parent.ID)) {
+			t.Fatal("lost reply target")
+		}
+	}
+	post("football", body, 404)
+	read := func(clip string, want int) {
+		r, data := call(t, h, "GET", "/api/v1/clips/"+clip+"/comments/"+parent.ID, "", nil, nil)
+		if r.StatusCode != want || (want == 200 && !bytes.Contains(data, []byte(`"replay_time":"1000"`))) {
+			t.Fatalf("lookup: %d %s", r.StatusCode, data)
+		}
+	}
+	read("football", 404)
+	read("basketball", 200)
+	post("basketball", body, 201)
+	if err := store.DeleteComment(context.Background(), "basketball", parent.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	read("basketball", 404)
+	post("basketball", body, 201)
+	post("basketball", strings.Replace(body, "001122", "221100", 1), 404)
+	post("basketball", strings.Replace(body, parent.ID, strings.Repeat("b", 32), 1), 409)
 }
 
 func TestSocialWritesAreAuthenticatedIdempotentAndOwned(t *testing.T) {
@@ -208,5 +271,49 @@ func TestCommentPaginationAndCursorBinding(t *testing.T) {
 	r, _ := call(t, h, "GET", "/api/v1/clips/football/comments?cursor="+cursor, "", nil, nil)
 	if r.StatusCode != 400 {
 		t.Fatal("cursor from another clip accepted")
+	}
+}
+
+func TestDiscoveriesSkipPlainCommentsAndPageByStableKey(t *testing.T) {
+	h, store := testHandler()
+	for i := 0; i < 65; i++ {
+		row := Comment{ID: fmt.Sprintf("%032x", i), CreatedAt: time.Now(), Text: "演劇"}
+		if i < 25 {
+			row.ReplayTime = "560"
+		}
+		if _, err := store.AddComment(context.Background(), "basketball", row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := "/api/v1/clips/basketball/comments?kind=discovery"
+	seen := map[string]bool{}
+	cursor := ""
+	for _, want := range []int{20, 5} {
+		r, data := call(t, h, "GET", path+"&cursor="+cursor, "", nil, nil)
+		var page struct {
+			Rows []Comment `json:"comments"`
+			Next string    `json:"next_cursor"`
+		}
+		if r.StatusCode != 200 || json.Unmarshal(data, &page) != nil || len(page.Rows) != want {
+			t.Fatalf("discovery page: %d %s", r.StatusCode, data)
+		}
+		for _, row := range page.Rows {
+			if seen[row.ID] || row.ReplayTime != "560" {
+				t.Fatal(row)
+			}
+			seen[row.ID] = true
+		}
+		cursor = page.Next
+		if want == 20 {
+			for _, other := range []string{"/api/v1/clips/basketball/comments?cursor=", "/api/v1/clips/football/comments?kind=discovery&cursor="} {
+				r, _ := call(t, h, "GET", other+cursor, "", nil, nil)
+				if r.StatusCode != 400 {
+					t.Fatal("cursor reused", other, r.StatusCode)
+				}
+			}
+		}
+	}
+	if cursor != "" {
+		t.Fatal("unneeded continuation")
 	}
 }

@@ -75,6 +75,16 @@ go run ./cmd/rangle-server -ui-root apps/web/build/web \
 
 viewerはGaussianSplats3D 0.4.7 / three 0.160.0（MIT）をlocal bundleしCDNに依存しない。buildはviewer・frame/temporal Worker・THIRD_PARTY_LICENSES.txtを生成し、生成物はGit除外する。
 
+### Webの文字フォント
+
+配布ビルドは、Flutterが利用するRobotoの同じ版のWOFF2と、主要な日本語UIを含む `Rangle Japanese UI` を同じオリジンから取得する。日本語フォントには `lib` 内で使う漢字、かな、全角記号とデモ素材の地名を収録する。大会名などに使う未収録文字は、Flutterのフォント補完で表示する。
+
+日本語の表示文言を追加したら、[フォントの出典](assets/fonts/NOTICE.txt)に記載した版のNoto Sans JPを用意し、Pythonの `fonttools` と `brotli` で新しいファイルを生成する。表示を確認したファイルをWebビルドに入れる。
+
+```bash
+python tool/build_japanese_ui_font.py /path/to/NotoSansJP.ttf /path/to/RangleJapaneseUI-Regular.woff2
+```
+
 ## scene manifest
 
 ```json

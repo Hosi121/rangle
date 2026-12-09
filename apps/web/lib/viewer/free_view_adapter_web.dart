@@ -5,8 +5,47 @@ import 'dart:js_interop';
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import '../sharing/share_arrival_web.dart';
+import '../sharing/share_clip.dart' show ReplayShareImage;
+import '../sharing/share_web.dart' show WebReplayShareImage;
+
 import 'live_source_updates.dart';
+import 'replay_camera.dart';
 import 'viewer_adapter.dart';
+
+@JS('ranglePrewarm')
+external JSFunction? get _prewarm;
+
+void Function()? prewarm(
+  Uri source,
+  String clipId,
+  String revision,
+  String codec, {
+  required Uri preview,
+  required Duration position,
+  PreviewSceneMapping? mapping,
+  bool metadataOnly = false,
+  Map<String, Object>? pausedModel,
+}) {
+  final request = {
+    'codec': codec,
+    'previewUrl': Uri.base.resolveUri(preview).toString(),
+    'positionMicros': position.inMicroseconds,
+    'mapping': mapping?.toJson(),
+    if (metadataOnly) 'metadataOnly': true,
+    'pausedModel': ?pausedModel,
+    'mediaOrigin': const String.fromEnvironment('RANGLE_LIVE_MEDIA_ORIGIN'),
+  }.jsify();
+  final cancel = _prewarm?.callAsFunction(
+    null,
+    source.toString().toJS,
+    clipId.toJS,
+    revision.toJS,
+    request,
+  );
+  if (cancel == null || !cancel.isA<JSFunction>()) return null;
+  return () => (cancel as JSFunction).callAsFunction();
+}
 
 ViewerAdapter createAdapter(Uri source) => _FreeViewAdapter(source);
 ViewerAdapter createLiveAdapter(
@@ -46,6 +85,14 @@ class _FreeViewAdapter extends ViewerAdapter {
   bool _failed = false;
   bool _listening = false;
   bool _hasReadyFrame = false;
+  bool _hasReplayFocus = false;
+  bool? _ballReplayFocused;
+  bool? _wideReplay;
+  bool _sharedViewDrawn = false;
+  bool _usingPausedModel = false;
+  PausedReplayProgress? _pausedReplayProgress;
+  bool _tracksOrbit = false;
+  bool _hasOrbited = false;
   bool _visible = true;
   double _frameRate = 25;
   int _frameCount = 0;
@@ -53,6 +100,7 @@ class _FreeViewAdapter extends ViewerAdapter {
   Timer? _timeout;
   Duration get _loadingTimeout => Duration(seconds: live ? 30 : 60);
   bool _deferFirstFrame = false, _prepared = false;
+  Map<String, Object>? _replayStartup;
   Map<String, String>? _transportIdentity;
   @override
   void configureTransportIdentity(Map<String, String>? identity) {
@@ -68,6 +116,75 @@ class _FreeViewAdapter extends ViewerAdapter {
   Completer<PlaybackState>? _capture;
   Timer? _captureTimeout;
   int _captureId = 0;
+  Completer<ReplayShareImage?>? _image;
+  Timer? _imageTimeout;
+  int _imageId = 0;
+  int _imageMilliseconds = 0;
+
+  @override
+  bool get supportsReplayImage => !live && _transportIdentity != null;
+
+  @override
+  Future<ReplayShareImage?> captureReplayImage(PlaybackState expected) {
+    if (!supportsReplayImage ||
+        _disposed ||
+        _failed ||
+        !_hasReadyFrame ||
+        !_visible ||
+        expected.playing ||
+        expected.camera == null ||
+        _image != null) {
+      return Future.value(null);
+    }
+    final completion = _image = Completer<ReplayShareImage?>();
+    _imageMilliseconds = expected.position.inMilliseconds;
+    // Reading and encoding the WebGL frame can take several seconds on
+    // slower renderers. The share sheet leaves link actions available.
+    _imageTimeout = Timer(const Duration(seconds: 10), _finishImage);
+    _send('captureImage', {
+      'imageId': ++_imageId,
+      'positionMicros': expected.position.inMicroseconds,
+      'view': expected.camera!.values,
+    });
+    return completion.future;
+  }
+
+  void _finishImage([ReplayShareImage? image]) {
+    _imageTimeout?.cancel();
+    _image?.complete(image);
+    _image = null;
+  }
+
+  Future<void> _readCapturedImage(int request, Object? url) async {
+    if (!_visible ||
+        url is! String ||
+        !url.startsWith('blob:${web.window.location.origin}/')) {
+      _finishImage();
+      return;
+    }
+    final id = _transportIdentity?['clipId'];
+    final name = id != null && RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id)
+        ? id
+        : 'replay';
+    final filename = 'rangle-$name-${_imageMilliseconds}ms.png';
+    ReplayShareImage? captured;
+    try {
+      final response = await web.window.fetch(url.toJS).toDart;
+      if (response.ok) {
+        final blob = await response.blob().toDart;
+        if (blob.type == 'image/png' &&
+            blob.size > 0 &&
+            blob.size <= 16 << 20) {
+          captured = WebReplayShareImage(blob, filename);
+        }
+      }
+    } catch (_) {
+      // The viewer can revoke its URL when the surface closes.
+    } finally {
+      web.URL.revokeObjectURL(url);
+      if (request == _imageId) _finishImage(captured);
+    }
+  }
 
   void _finishCapture([PlaybackState? captured]) {
     _captureTimeout?.cancel();
@@ -79,12 +196,21 @@ class _FreeViewAdapter extends ViewerAdapter {
   }
 
   @override
-  Future<PlaybackState> capturePlayback() {
+  Future<PlaybackState> capturePlayback() => _capturePlayback(forShare: false);
+
+  @override
+  Future<PlaybackState> captureSharePlayback() =>
+      _capturePlayback(forShare: true);
+
+  Future<PlaybackState> _capturePlayback({required bool forShare}) {
     if (_disposed || _failed || !_hasReadyFrame) return super.capturePlayback();
     _finishCapture();
     final completion = _capture = Completer<PlaybackState>();
     _captureTimeout = Timer(const Duration(seconds: 2), _finishCapture);
-    _send('capturePlayback', {'captureId': ++_captureId});
+    _send('capturePlayback', {
+      'captureId': ++_captureId,
+      if (forShare) 'forShare': true,
+    });
     return completion.future;
   }
 
@@ -97,11 +223,48 @@ class _FreeViewAdapter extends ViewerAdapter {
   }
 
   @override
+  void configureReplayStartup(Duration? position, double? previewFrameRate) {
+    final identity = _transportIdentity;
+    final clip = identity?['clipId'];
+    final revision = identity?['revision'];
+    final paused = !live && position != null && clip != null && revision != null
+        ? sharedArrivalPausedModel(clip, revision, position)
+        : null;
+    final pausedIndex =
+        !live && position != null && clip != null && revision != null
+        ? _publishedPausedReplays(clip, revision)
+        : null;
+    _replayStartup = !live && position != null && previewFrameRate != null
+        ? {
+            'positionMicros': position.inMicroseconds,
+            'frameRate': previewFrameRate,
+            'pausedModel': ?paused,
+            'pausedReplays': ?pausedIndex,
+          }
+        : null;
+  }
+
+  Map<String, dynamic>? _publishedPausedReplays(String clip, String revision) {
+    final script = web.document.getElementById('rangle-paused:$clip:$revision');
+    final json = script?.textContent;
+    if (json == null || json.length > 32 * 1024) return null;
+    try {
+      final replays = jsonDecode(json);
+      return replays is Map<String, dynamic> && replays.length <= 64
+          ? replays
+          : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
   Future<bool> restorePlayback(PlaybackState state) {
     if (_disposed || _failed) return Future.value(false);
     _restoration?.complete(false);
     _restoration = Completer<bool>();
     _restoreTarget = state;
+    _sharedViewDrawn = false;
     _presentationId++;
     _sendPresentation();
     return _restoration!.future;
@@ -116,6 +279,7 @@ class _FreeViewAdapter extends ViewerAdapter {
       'presentationId': _presentationId,
       'frame': _requestedFrame,
       'playing': _restoreTarget!.playing,
+      if (_restoreTarget!.camera case final camera?) 'view': camera.values,
     });
   }
 
@@ -135,7 +299,7 @@ class _FreeViewAdapter extends ViewerAdapter {
     web.window.addEventListener('message', _listener);
     _listening = true;
     frame
-      ..title = '自由視点の3Dシーン。ドラッグで回転、スクロールで拡大縮小'
+      ..title = '自由視点の3Dシーン。ドラッグまたは矢印キーで回転、スクロールで拡大縮小'
       ..src = Uri.base.resolve('viewer/index.html').toString();
     frame.style
       ..width = '100%'
@@ -177,6 +341,42 @@ class _FreeViewAdapter extends ViewerAdapter {
       }
       if (_disposed || _failed) return;
       switch (data['type']) {
+        case 'replayFocusAvailable':
+          _hasReplayFocus = !live;
+        case 'replayFocusState':
+          final available = data['available'];
+          final focused = data['focused'];
+          if (live ||
+              available is! bool ||
+              focused is! bool ||
+              (focused && !available)) {
+            return;
+          }
+          _hasReplayFocus = available;
+          _ballReplayFocused = focused;
+          notifyListeners();
+        case 'replayFramingState':
+          final wide = data['wide'];
+          if (live || (wide != null && wide is! bool) || wide == _wideReplay) {
+            return;
+          }
+          _wideReplay = wide as bool?;
+          notifyListeners();
+        case 'orbitTrackingAvailable':
+          _tracksOrbit = !live;
+        case 'cameraOrbited':
+          if (_tracksOrbit && _visible && _hasReadyFrame && !_hasOrbited) {
+            _hasOrbited = true;
+            final progress = _pausedReplayProgress;
+            if (_usingPausedModel && progress != null) {
+              _pausedReplayProgress = (
+                orbited: true,
+                motionRequested: progress.motionRequested,
+                motionDrawn: progress.motionDrawn,
+              );
+            }
+            notifyListeners();
+          }
         case 'captured':
           if (data['captureId'] != _captureId || _capture == null) return;
           final seconds = (data['positionSeconds'] as num).toDouble();
@@ -185,8 +385,13 @@ class _FreeViewAdapter extends ViewerAdapter {
             PlaybackState(
               Duration(microseconds: (seconds * 1000000).round()),
               data['playing'] as bool,
+              camera: ReplayCamera.fromValues(data['view']),
             ),
           );
+        case 'capturedImage':
+          if (_image != null && data['imageId'] == _imageId) {
+            unawaited(_readCapturedImage(_imageId, data['url']));
+          }
         case 'boot':
           _send('load', {
             'url': source.toString(),
@@ -196,6 +401,7 @@ class _FreeViewAdapter extends ViewerAdapter {
               'deferFirstFrame': true,
               'previewUrl': _preview.toString(),
               if (_mapping != null) 'mapping': _mapping!.toJson(),
+              if (_replayStartup != null) 'replayStartup': _replayStartup,
             },
             if (live) ...{'live': true, 'origins': origins, 'sha256': sha256},
           });
@@ -240,6 +446,17 @@ class _FreeViewAdapter extends ViewerAdapter {
           notifyListeners();
           _sendPresentation();
         case 'loading':
+          final progress = _pausedReplayProgress;
+          if (_usingPausedModel &&
+              _visible &&
+              data['resumeMotion'] == true &&
+              progress != null) {
+            _pausedReplayProgress = (
+              orbited: progress.orbited,
+              motionRequested: true,
+              motionDrawn: progress.motionDrawn,
+            );
+          }
           _timeout?.cancel();
           if (!live || _visible) {
             _timeout = Timer(_loadingTimeout, _fail);
@@ -287,6 +504,27 @@ class _FreeViewAdapter extends ViewerAdapter {
           }
           _timeout?.cancel();
           _hasReadyFrame = true;
+          if (presentation != null && _restoreTarget?.camera != null) {
+            _sharedViewDrawn = data['sharedViewDrawn'] == true;
+          }
+          _usingPausedModel = data['pausedShare'] == true;
+          if (_usingPausedModel && presentation != null) {
+            _pausedReplayProgress ??= (
+              orbited: false,
+              motionRequested: false,
+              motionDrawn: false,
+            );
+          }
+          final progress = _pausedReplayProgress;
+          if (_visible &&
+              data['motionDrawn'] == true &&
+              progress?.motionRequested == true) {
+            _pausedReplayProgress = (
+              orbited: progress!.orbited,
+              motionRequested: true,
+              motionDrawn: true,
+            );
+          }
           _value = ViewerValue(
             status: ViewerStatus.ready,
             position: Duration(
@@ -365,6 +603,7 @@ class _FreeViewAdapter extends ViewerAdapter {
     if (_disposed || _failed) return;
     _failed = true;
     _finishCapture();
+    _finishImage();
     _restoration?.complete(false);
     _restoration = null;
     _timeout?.cancel();
@@ -407,6 +646,7 @@ class _FreeViewAdapter extends ViewerAdapter {
   @override
   Future<void> pause() async {
     _visible = false;
+    _finishImage();
     if (live) _updates.visible(false);
     if (live && !_hasReadyFrame) _timeout?.cancel();
     _applyVisibility();
@@ -427,6 +667,65 @@ class _FreeViewAdapter extends ViewerAdapter {
 
   @override
   Future<void> toggleMute() async {}
+  @override
+  bool get supportsKeyboardOrbit => true;
+
+  @override
+  void orbitWithKeyboard(ViewerOrbitDirection direction) {
+    if (_visible && !_disposed && !_failed && _hasReadyFrame) {
+      _send('orbit', {'direction': direction.name});
+    }
+  }
+
+  @override
+  void orbitFromDrag(Offset delta) {
+    if (_visible && !_disposed && !_failed && _hasReadyFrame) {
+      _send('orbitDrag', {'dx': delta.dx, 'dy': delta.dy});
+    }
+  }
+
+  @override
+  bool get supportsReplayFocus => _hasReplayFocus;
+
+  @override
+  bool? get ballReplayFocused => _ballReplayFocused;
+
+  @override
+  bool? get wideReplay => _wideReplay;
+
+  @override
+  bool get sharedViewDrawn => _sharedViewDrawn;
+  @override
+  PausedReplayProgress? get pausedReplayProgress => _pausedReplayProgress;
+
+  @override
+  bool get tracksOrbit => _tracksOrbit;
+
+  @override
+  bool get hasOrbited => _hasOrbited;
+
+  @override
+  void setReplayFocus(bool focused) {
+    if (_visible &&
+        !_disposed &&
+        !_failed &&
+        _hasReadyFrame &&
+        _hasReplayFocus) {
+      _send('replayFocus', {'focused': focused});
+    }
+  }
+
+  @override
+  void setWideReplay(bool wide) {
+    if (!_disposed &&
+        !_failed &&
+        _visible &&
+        _hasReadyFrame &&
+        _wideReplay != null) {
+      _send('replayFraming', {'wide': wide});
+    }
+  }
+
   @override
   Future<void> togglePlayback() async {
     if (!_disposed &&
@@ -474,6 +773,7 @@ class _FreeViewAdapter extends ViewerAdapter {
   void dispose() {
     _disposed = true;
     _finishCapture();
+    _finishImage();
     _restoration?.complete(false);
     _restoration = null;
     _timeout?.cancel();

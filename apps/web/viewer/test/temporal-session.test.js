@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Matrix4, PerspectiveCamera } from 'three';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { SplatBuffer } from '@mkkellogg/gaussian-splats-3d';
 import { TemporalSession } from '../src/temporal-session.js';
 
@@ -62,6 +62,20 @@ test('hidden preparation draws a real first frame before ready, then waits for v
   assert.equal(h.worker.terminated, true);
 });
 
+test('the first installed frame uses the selected segment-local time without drawing zero', async () => {
+  const h = harness();
+  const loading = h.session.load(manifest, { initialFrame: 7 });
+  h.worker.emit(h.model);
+  await flush();
+  const sorts = h.commands.filter(command => command.type === 'sort');
+  assert.deepEqual(sorts.map(command => command.time), [Math.fround(7 / 25)]);
+  h.respond(sorts[0]);
+  await loading;
+  assert.deepEqual(h.messages.filter(message => message.type === 'ready').map(message => message.frame), [7]);
+  assert.equal(h.renders.length, 1);
+  await h.session.dispose();
+});
+
 test('fractional source rates match their float32 binary representation', async () => {
   const h = harness();
   h.model.frameRate = Math.fround(29.97);
@@ -71,17 +85,43 @@ test('fractional source rates match their float32 binary representation', async 
 });
 
 test('seeks reuse one mesh and commit the matching camera snapshot', async () => {
-  const h = harness(); await h.load();
+  const h = harness();
+  h.viewer.controls = { target: new Vector3(1, 0, 0) };
+  await h.load();
   h.viewer.camera.position.x = 4;
   const sought = h.session.seek(10), command = h.commands.at(-1);
   h.viewer.camera.position.x = 100;
+  h.viewer.controls.target.x = 45;
   h.respond(command); await sought;
   h.viewer.render();
   assert.equal(h.renders.at(-1)[0], 4, 'render uses the camera whose depth order was computed');
   assert.equal(h.viewer.camera.position.x, 100, 'controls retain their desired camera');
+  assert.deepEqual(h.session.captureView(), [4, 0, 3, 1, 0, 0, 0, 1, 0, 1]);
   assert.equal(h.session.position, .4);
   assert.equal(h.counts.builds, 1);
   assert.equal(h.commands.filter(command => command.type === 'load').length, 1);
+  await h.session.dispose();
+});
+
+test('sharing a paused frame draws a pending zoom before the camera is captured', async () => {
+  const h = harness();
+  h.viewer.controls = { target: new Vector3(1, 0, 0) };
+  const loading = h.session.load(manifest, { initialFrame: 7 });
+  h.worker.emit(h.model);
+  await flush();
+  h.respond(h.commands.at(-1)); await loading;
+  h.viewer.controls.target.set(.4, .3, 0);
+  h.viewer.camera.zoom = 1.65;
+  h.viewer.camera.updateProjectionMatrix();
+  const before = h.session.captureView();
+  const rendered = h.session.drawPausedCamera();
+  assert.equal(before[9], 1);
+  assert.equal(h.commands.at(-1).time, Math.fround(7 / 25));
+  h.respond(h.commands.at(-1));
+  assert.equal(await rendered, true);
+  assert.equal(h.renders.length, 2);
+  assert.deepEqual(h.session.captureView(), [0, 0, 3, .4, .3, 0, 0, 1, 0, 1.65]);
+  assert.equal(h.session.position, .28);
   await h.session.dispose();
 });
 
@@ -164,6 +204,21 @@ test('deferred first presentation draws sample14 at .56s without ever drawing sa
   assert.equal(h.messages.at(-1).playing, true, 'hidden state does not erase the requested play intent');
   assert.equal(h.counts.builds, 1);
   await h.session.dispose();
+});
+
+test('a 50-frame clip presents frame33 at 1.32 seconds in both sorter and shader', async () => {
+  const h = harness(), timeline = { frameCount: 50, frameRate: 25 };
+  const loading = h.session.load({ ...manifest, ...timeline }, { continuity: timeline });
+  h.worker.emit({ ...h.model, ...timeline }); await flush();
+  h.session.present(33, false, 1);
+  const command = h.commands.at(-1);
+  h.respond(command); await loading;
+  const drawnTime = h.viewer.splatMesh.material.uniforms.rangleTime.value;
+  const ready = h.messages.filter(message => message.type === 'ready');
+  await h.session.dispose();
+  assert.equal(command.time, Math.fround(1.32));
+  assert.equal(drawnTime, command.time);
+  assert.deepEqual(ready.map(message => message.frame), [33]);
 });
 
 test('newer first presentations supersede stale sorts before any draw or ready acknowledgement', async () => {

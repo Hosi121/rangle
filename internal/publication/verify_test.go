@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hosi121/rangle/internal/catalog"
 	"github.com/Hosi121/rangle/internal/stream"
 )
 
@@ -141,6 +142,48 @@ func TestVerifyFullSnapshotAndIdempotentReceipt(t *testing.T) {
 	}
 }
 
+func TestVerifyAuthoredReplayFocus(t *testing.T) {
+	f := newFixture(t)
+	f.changeJSON(f.prefix+"scene.json", func(m map[string]any) {
+		m["camera"].(map[string]any)["replayFocus"] = []float64{.1, .2, .3}
+	})
+	f.save()
+	if _, err := f.verify(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewCadenceMustMatchTheScene(t *testing.T) {
+	for _, fps := range []float64{25, 30} {
+		f := newFixture(t)
+		f.doc.Clips[0].PreviewFrameRate = fps
+		f.save()
+		_, err := f.verify()
+		if fps == 25 && err != nil {
+			t.Fatal(err)
+		}
+		if fps == 30 && (err == nil || !strings.Contains(err.Error(), "preview frame rate differs from scene")) {
+			t.Fatalf("invalid preview frame rate must fail, got %v", err)
+		}
+	}
+}
+
+func TestPublicationAcceptsAFeaturedPreviewSample(t *testing.T) {
+	f := newFixture(t)
+	position := 40
+	f.doc.Clips[0].PreviewFrameRate = 25
+	f.doc.Clips[0].FeaturedReplay = &catalog.FeaturedReplay{PositionMS: &position, Label: "パスの瞬間"}
+	f.save()
+	if _, err := f.verify(); err != nil {
+		t.Fatal(err)
+	}
+	position = 80
+	f.save()
+	if _, err := f.verify(); err == nil || !strings.Contains(err.Error(), "invalid featured replay") {
+		t.Fatalf("out-of-range featured frame: %v", err)
+	}
+}
+
 func TestGateRejectsInvalidPublication(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -193,6 +236,19 @@ func TestGateRejectsInvalidPublication(t *testing.T) {
 		}},
 		{"scene camera null", func(f *fixture) {
 			f.changeJSON(f.prefix+"scene.json", func(m map[string]any) { m["camera"].(map[string]any)["intrinsics"] = nil })
+			f.save()
+		}},
+		{"null coordinates in replay focus", func(f *fixture) {
+			f.changeJSON(f.prefix+"scene.json", func(m map[string]any) {
+				m["camera"].(map[string]any)["replayFocus"] = []any{nil, 0, 0}
+			})
+			f.save()
+		}},
+		{"replay focus at the camera", func(f *fixture) {
+			f.changeJSON(f.prefix+"scene.json", func(m map[string]any) {
+				camera := m["camera"].(map[string]any)
+				camera["replayFocus"] = camera["position"]
+			})
 			f.save()
 		}},
 		{"transport timeline gap", func(f *fixture) { f.doc.Clips[0].Manifest.Representations[0].Segments[0].StartSeconds = .1; f.save() }},

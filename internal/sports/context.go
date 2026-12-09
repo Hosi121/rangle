@@ -5,6 +5,7 @@ package sports
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -26,13 +27,14 @@ type Venue struct {
 }
 
 type Event struct {
-	ID          string     `json:"id" firestore:"id"`
-	Name        string     `json:"name" firestore:"name"`
-	Kind        string     `json:"kind" firestore:"kind"` // match, training or demonstration
-	Competition *Entity    `json:"competition,omitempty" firestore:"competition,omitempty"`
-	StartsAt    *time.Time `json:"starts_at,omitempty" firestore:"starts_at,omitempty"`
-	Venue       *Venue     `json:"venue,omitempty" firestore:"venue,omitempty"`
-	Teams       []Entity   `json:"teams,omitempty" firestore:"teams,omitempty"`
+	ID             string     `json:"id" firestore:"id"`
+	Name           string     `json:"name" firestore:"name"`
+	Kind           string     `json:"kind" firestore:"kind"` // match, training or demonstration
+	Competition    *Entity    `json:"competition,omitempty" firestore:"competition,omitempty"`
+	StartsAt       *time.Time `json:"starts_at,omitempty" firestore:"starts_at,omitempty"`
+	Venue          *Venue     `json:"venue,omitempty" firestore:"venue,omitempty"`
+	Teams          []Entity   `json:"teams,omitempty" firestore:"teams,omitempty"`
+	InformationURL string     `json:"information_url,omitempty" firestore:"information_url,omitempty"`
 }
 
 // Context is a publication snapshot, not a user's claim to publishing rights.
@@ -91,11 +93,25 @@ func (c *Context) Validate() error {
 		if v := e.Venue; v != nil && (!entity(Entity{v.ID, v.Name}) || v.City != "" && !label(v.City, 120)) {
 			return fmt.Errorf("invalid venue")
 		}
+		if e.InformationURL != "" && !validInformationURL(e.InformationURL) {
+			return fmt.Errorf("invalid event information URL")
+		}
 	}
 	if !entities(c.Athletes, 64) {
 		return fmt.Errorf("invalid athletes")
 	}
 	return nil
+}
+
+func validInformationURL(address string) bool {
+	if len(address) > 2048 || !utf8.ValidString(address) ||
+		strings.ContainsFunc(address, func(c rune) bool {
+			return unicode.IsSpace(c) || unicode.IsControl(c) || c == '\\'
+		}) {
+		return false
+	}
+	u, err := url.Parse(address)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
 }
 
 // ValidateCollection rejects contradictory labels/relationships for the same ID

@@ -21,6 +21,7 @@ import (
 	"github.com/Hosi121/rangle/internal/livesource"
 	"github.com/Hosi121/rangle/internal/privatepreview"
 	"github.com/Hosi121/rangle/internal/publisher"
+	"github.com/Hosi121/rangle/internal/serverlimit"
 )
 
 type config struct {
@@ -28,6 +29,8 @@ type config struct {
 	CatalogFile             string
 	AssetRoot               string
 	AssetOrigin             string
+	SharePilotClips         string
+	WithdrawnClips          string
 	CommunityStore          community.Store
 	CommunityMemory         bool
 	FirestoreProject        string
@@ -72,6 +75,9 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	if cfg.Web.UIRoot == "" && cfg.CatalogFile == "" {
 		return nil, fmt.Errorf("a UI root or catalog is required")
 	}
+	if cfg.Web.OrganizerContactURL != "" && cfg.Web.UIRoot == "" {
+		return nil, fmt.Errorf("organizer contact requires a UI root")
+	}
 	if cfg.CatalogFile == "" && (cfg.AssetRoot != "" || cfg.AssetOrigin != "") {
 		return nil, fmt.Errorf("asset options require a catalog")
 	}
@@ -104,11 +110,61 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 		if err := errors.Join(loadError, source.Close()); err != nil {
 			return nil, err
 		}
+	}
+	withdrawn, err := configuredWithdrawals(cfg.WithdrawnClips, clips)
+	if err != nil {
+		return nil, err
+	}
+	eventLinks, err := sharePilotClips(cfg.SharePilotClips, clips, withdrawn.ids)
+	if err != nil {
+		return nil, err
+	}
+	if clips != nil {
+		clips = clips.WithoutClips(withdrawn.ids)
 		cfg.Web.PreviewPaths = clips.LocalPreviewPaths()
 	}
+	eventHighlights := make(map[string]bool)
+	if cfg.Web.ShareOrigin != "" {
+		if clips == nil || cfg.Web.UIRoot == "" {
+			return nil, fmt.Errorf("share cards require a catalog and UI root")
+		}
+		collections := publicEventCollections(cfg.SharePilotClips, clips, eventLinks, cfg.Web.OrganizerContactURL != "")
+		cfg.Web.EventCollections = collections
+		for _, event := range collections {
+			if len(event.Clips) > 1 {
+				for _, clip := range event.Clips {
+					eventHighlights[clip.ID] = true
+				}
+			}
+		}
+		cfg.Web.ShareClip = func(id string) (appserver.ShareClip, bool) {
+			entry, ok := clips.Metadata(id)
+			_, measured := eventLinks[id]
+			var relatedEventID string
+			if eventHighlights[id] {
+				relatedEventID = entry.Context.Event.ID
+			}
+			return appserver.ShareClip{
+				Title: entry.Title, Revision: entry.Revision, HasVideo: entry.PreviewURL != "",
+				ReplayViewRevision: entry.ReplayViewRevision,
+				PreviewFrameRate:   entry.PreviewFrameRate,
+				SharePilot:         measured,
+				EventDistribution:  measured && entry.Context != nil && entry.Context.Event != nil,
+				RelatedEventID:     relatedEventID,
+				FeaturedReplay:     entry.FeaturedReplay,
+			}, ok
+		}
+	}
 	mux := http.NewServeMux()
+	if len(eventLinks) != 0 {
+		pilot := sharePilotHandler(eventLinks, cfg.Web.EventCollections, logger)
+		mux.Handle(sharePilotPath, serverlimit.New(pilot, logger.With("api_group", "share_pilot")))
+	}
 	var privateScenes http.Handler
 	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if withdrawn.servesGone(w, r) {
+			return
+		}
 		// Authorize private paths before ServeMux can clean or redirect them.
 		if privateScenes != nil && (r.URL.Path == strings.TrimSuffix(privatepreview.PathPrefix, "/") || strings.HasPrefix(r.URL.Path, privatepreview.PathPrefix)) {
 			privateScenes.ServeHTTP(w, r)
@@ -160,6 +216,9 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	}
 	interactions := community.NewHandler(community.Config{Store: store, ClipIDs: clipIDs, SecureCookies: cfg.SecureCookies, Logger: logger,
 		DescribeClip: func(ctx context.Context, id string) (community.HistoryClip, error) {
+			if withdrawn.ids[id] {
+				return community.HistoryClip{}, community.ErrNotFound
+			}
 			var view catalog.PublicClip
 			var err error
 			if clips != nil {
@@ -180,6 +239,9 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			return community.HistoryClip{ID: view.ID, Title: view.Title, Sport: view.Sport}, err
 		},
 		ClipExists: func(ctx context.Context, id string) (bool, error) {
+			if withdrawn.ids[id] {
+				return false, nil
+			}
 			if generationRemote != nil {
 				return generationRemote.CompletedClipExists(ctx, id)
 			}
@@ -258,7 +320,7 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 	if cfg.CatalogFile == "" {
 		return app, nil
 	}
-	api, err := catalog.NewHandler(clips, cfg.AssetOrigin)
+	api, err := catalog.NewHandlerWithEventHighlights(clips, cfg.AssetOrigin, eventHighlights)
 	if err != nil {
 		return app, err
 	}
@@ -392,8 +454,16 @@ func newApplication(cfg config, logger *slog.Logger) (app *application, err erro
 			}
 			app.closers = append(app.closers, origin)
 			mux.Handle(manifest.URL(), origin)
-			// Published media keeps its root URLs; Flutter resources live at /demo/.
-			mux.Handle("/assets/"+manifest.ClipID+"/"+manifest.Revision+"/", origin)
+			// Register transport assets individually so a catalog preview can
+			// share the clip's directory and still use its UI file alias.
+			for _, representation := range manifest.Representations {
+				if representation.InitURL != "" {
+					mux.Handle(representation.InitURL, origin)
+				}
+				for _, segment := range representation.Segments {
+					mux.Handle(segment.URL, origin)
+				}
+			}
 		}
 	}
 	return app, nil

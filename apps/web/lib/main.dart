@@ -9,6 +9,7 @@ import 'generation/generation_api.dart';
 import 'publishers/publisher_api.dart';
 import 'live/live_api.dart';
 import 'sharing/share_clip.dart';
+import 'sharing/shared_moment_measurement.dart';
 import 'viewer/free_view_adapter.dart';
 
 void main() {
@@ -22,6 +23,12 @@ void main() {
       live: config.createLiveApi(),
       initialLiveId: Uri.base.queryParameters['live'],
       initialClipId: Uri.base.queryParameters['clip'],
+      initialClipPosition: parseSharedPosition(Uri.base),
+      initialReplayView: parseSharedReplayView(Uri.base),
+      initialDiscovery: parseSharedDiscovery(Uri.base),
+      initialEventReplay:
+          Uri.base.queryParametersAll['via']?.singleOrNull == 'event',
+      sharedMoment: SharedMomentMeasurement.forCurrentPage(Uri.base),
       initialGeneration: Uri.base.queryParameters['generate'] == '1',
       initialPublisher: Uri.base.queryParameters['publisher'] == '1',
       initialPublicPublisherId: Uri.base.queryParameters['organization'],
@@ -43,6 +50,11 @@ class RangleApp extends StatelessWidget {
     this.initialPublicPublisherId,
     this.publisher,
     this.initialClipId,
+    this.initialClipPosition,
+    this.initialReplayView,
+    this.initialDiscovery,
+    this.initialEventReplay = false,
+    this.sharedMoment,
     this.live,
     this.liveFactory,
     this.initialLiveId,
@@ -59,6 +71,11 @@ class RangleApp extends StatelessWidget {
   final String? initialPublicPublisherId;
   final PublisherApi? publisher;
   final String? initialClipId;
+  final Duration? initialClipPosition;
+  final SharedReplayView? initialReplayView;
+  final String? initialDiscovery;
+  final bool initialEventReplay;
+  final SharedMomentMeasurement? sharedMoment;
   final LiveApi? live;
   final ViewerFactory? liveFactory;
   final String? initialLiveId;
@@ -89,6 +106,7 @@ class RangleApp extends StatelessWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamilyFallback: const ['Rangle Japanese UI'],
         colorScheme: colors,
         scaffoldBackgroundColor: colors.surface,
         visualDensity: VisualDensity.standard,
@@ -118,6 +136,11 @@ class RangleApp extends StatelessWidget {
         initialPublicPublisherId: initialPublicPublisherId,
         publisher: publisher,
         initialClipId: initialClipId,
+        initialClipPosition: initialClipPosition,
+        initialReplayView: initialReplayView,
+        initialDiscovery: initialDiscovery,
+        initialEventReplay: initialEventReplay,
+        sharedMoment: sharedMoment,
         live: live,
         liveFactory: liveFactory,
         initialLiveId: initialLiveId,

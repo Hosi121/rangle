@@ -37,6 +37,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	f.StringVar(&opts.Origin, "origin", "", "fixed HTTPS media origin")
 	f.StringVar(&opts.PreviousCatalogPath, "previous-catalog", "", "previous catalog body for explicit retention/rollback")
 	f.StringVar(&opts.PreviousSHA256, "previous-sha256", "", "pinned previous catalog body SHA256")
+	f.StringVar(&opts.PreviousReceiptPath, "previous-receipt", "", "prior verification receipt for replay view compatibility")
+	f.StringVar(&opts.PreviousReceiptSHA256, "previous-receipt-sha256", "", "pinned prior verification receipt SHA256")
 	f.StringVar(&receiptPath, "receipt", "", "atomic receipt output (outside root; never overwritten)")
 	f.BoolVar(&opts.Remote, "remote", false, "also GET every new public file from the fixed origin")
 	f.DurationVar(&timeout, "timeout", 15*time.Minute, "finite total verification deadline (max 1h)")

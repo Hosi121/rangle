@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'publisher_account.dart';
 
 /// Reviewed publication metadata; it never grants publishing privileges.
@@ -27,12 +29,14 @@ class SportsEvent {
     this.venue,
     this.city = '',
     this.teams = const [],
+    this.informationUrl,
   });
   final SportsEntity entity;
   final String kind, city;
   final DateTime? startsAt;
   final SportsEntity? competition, venue;
   final List<SportsEntity> teams;
+  final Uri? informationUrl;
   factory SportsEvent.fromJson(Map<String, dynamic> data) {
     final kind = data['kind'];
     if (!{'match', 'training', 'demonstration'}.contains(kind)) {
@@ -67,8 +71,31 @@ class SportsEvent {
       venue: venueData == null ? null : SportsEntity.fromJson(venueData),
       city: city,
       teams: _entities(data['teams'], 16),
+      informationUrl: _informationUrl(data['information_url']),
     );
   }
+}
+
+Uri? _informationUrl(Object? value) {
+  if (value == null || value == '') return null;
+  if (value is! String ||
+      utf8.encode(value).length > 2048 ||
+      RegExp(r'[\s\\\x00-\x1f\x7f-\x9f]').hasMatch(value)) {
+    throw const FormatException('Invalid event information URL.');
+  }
+  final url = Uri.tryParse(value);
+  final authority = RegExp(
+    r'^https://([^/?#]+)',
+    caseSensitive: false,
+  ).firstMatch(value)?.group(1);
+  if (url == null ||
+      authority == null ||
+      url.scheme != 'https' ||
+      url.host.isEmpty ||
+      authority.contains('@')) {
+    throw const FormatException('Invalid event information URL.');
+  }
+  return url;
 }
 
 class SportsContext {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../generation/generation_screen.dart';
+import '../community/community_api.dart';
 import '../generation/generation_api.dart';
 import '../live/live_api.dart';
 import '../viewer/viewer_adapter.dart';
@@ -18,6 +19,7 @@ class PublisherHome extends StatefulWidget {
   const PublisherHome({
     required this.api,
     required this.onOpenResult,
+    this.community,
     this.onPublicationChanged,
     this.generation,
     this.live,
@@ -25,6 +27,7 @@ class PublisherHome extends StatefulWidget {
     super.key,
   });
   final PublisherApi api;
+  final CommunityApi? community;
   final GenerationApi? generation;
   final LiveApi? live;
   final ViewerFactory? liveFactory;
@@ -115,6 +118,7 @@ class _PublisherHomeState extends State<PublisherHome> {
             'publisher:${identity.account.id}:${identity.staff.id}',
           ),
           account: null,
+          reportApi: widget.community,
           api: widget.generation,
           live: widget.live,
           liveFactory: widget.liveFactory,

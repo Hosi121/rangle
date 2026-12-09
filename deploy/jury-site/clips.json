@@ -1,0 +1,24 @@
+[
+  {
+    "id": "guangzhou-shot",
+    "title": "広州｜リングへ向かう一瞬",
+    "preview_url": "/media/court.mp4",
+    "tags": [
+      "シュート",
+      "広州"
+    ],
+    "sport": "バスケットボール",
+    "description": "VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · https://huggingface.co/datasets/BestWJH/VRU_Basketball · RANGLEによる視点再構成・編集"
+  },
+  {
+    "id": "aligned-orbit",
+    "title": "シュートの瞬間を41視点で回り込む",
+    "preview_url": "/media/aligned.mp4",
+    "tags": [
+      "リプレイ",
+      "広州"
+    ],
+    "sport": "バスケットボール",
+    "description": "VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · https://huggingface.co/datasets/BestWJH/VRU_Basketball · RANGLEによる視点再構成・編集"
+  }
+]

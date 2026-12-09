@@ -15,11 +15,16 @@ type scene struct {
 	FrameRate  float64 `json:"frameRate"`
 	FrameCount int     `json:"frameCount"`
 	Camera     struct {
-		Position             []float64 `json:"position"`
-		LookAt               []float64 `json:"lookAt"`
-		Up                   []float64 `json:"up"`
-		FOV                  float64   `json:"fovYDegrees"`
-		ReferenceImageHeight *int      `json:"referenceImageHeight,omitempty"`
+		Position         []float64  `json:"position"`
+		LookAt           []float64  `json:"lookAt"`
+		Up               []float64  `json:"up"`
+		ReplayFocus      []*float64 `json:"replayFocus,omitempty"`
+		ReplayFocusTrack *struct {
+			FirstFrame *int         `json:"firstFrame"`
+			Positions  [][]*float64 `json:"positions"`
+		} `json:"replayFocusTrack,omitempty"`
+		FOV                  float64 `json:"fovYDegrees"`
+		ReferenceImageHeight *int    `json:"referenceImageHeight,omitempty"`
 		Intrinsics           *struct {
 			Width  int     `json:"width"`
 			Height int     `json:"height"`
@@ -48,7 +53,7 @@ func finite(n float64) bool      { return !math.IsNaN(n) && !math.IsInf(n, 0) }
 func little32(b []byte) uint32   { return binary.LittleEndian.Uint32(b) }
 func float32At(b []byte) float64 { return float64(math.Float32frombits(little32(b))) }
 
-func validateSceneData(sceneData []byte, e entry, a Approval) error {
+func validateSceneData(sceneData []byte, e entry, a Approval, segmentedFrames int) error {
 	var s scene
 	if err := decode(sceneData, &s); err != nil {
 		return fmt.Errorf("scene schema: %w", err)
@@ -71,7 +76,7 @@ func validateSceneData(sceneData []byte, e entry, a Approval) error {
 			return fmt.Errorf("invalid scene timeline anchors")
 		}
 	}
-	for _, name := range []string{"intrinsics", "referenceImageHeight"} {
+	for _, name := range []string{"intrinsics", "referenceImageHeight", "replayFocus", "replayFocusTrack"} {
 		if value, exists := optional.Camera[name]; exists && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return fmt.Errorf("null scene camera option")
 		}
@@ -80,6 +85,9 @@ func validateSceneData(sceneData []byte, e entry, a Approval) error {
 		!finite(s.FrameRate) || s.Temporal.URL != "model.rgs" || s.Attribution.Label != e.Title ||
 		s.Attribution.Source != a.SourceURL || s.Attribution.License != a.License {
 		return fmt.Errorf("scene identity, attribution, or timeline mismatch")
+	}
+	if e.PreviewFrameRate != 0 && e.PreviewFrameRate != s.FrameRate {
+		return fmt.Errorf("preview frame rate differs from scene")
 	}
 	c := s.Camera
 	if len(c.Position) != 3 || len(c.LookAt) != 3 || len(c.Up) != 3 || c.FOV <= 0 || c.FOV >= 180 || !finite(c.FOV) {
@@ -95,6 +103,21 @@ func validateSceneData(sceneData []byte, e entry, a Approval) error {
 	}
 	if same || zeroUp {
 		return fmt.Errorf("degenerate scene camera")
+	}
+	if c.ReplayFocus != nil && !validReplayFocus(c.ReplayFocus, c.Position) {
+		return fmt.Errorf("invalid replay focus")
+	}
+	if track := c.ReplayFocusTrack; track != nil {
+		count := len(track.Positions)
+		if c.ReplayFocus != nil || track.FirstFrame == nil ||
+			count < 1 || count > 512 || *track.FirstFrame < 0 || *track.FirstFrame > segmentedFrames-count {
+			return fmt.Errorf("invalid replay focus track coverage")
+		}
+		for _, point := range track.Positions {
+			if !validReplayFocus(point, c.Position) {
+				return fmt.Errorf("invalid replay focus track position")
+			}
+		}
 	}
 	if h := c.ReferenceImageHeight; h != nil && (*h < 64 || *h > 2160) {
 		return fmt.Errorf("invalid scene reference height")
@@ -118,8 +141,17 @@ func validateSceneData(sceneData []byte, e entry, a Approval) error {
 	return nil
 }
 
-func validateSceneModel(sceneData, model, metricsData []byte, e entry, a Approval) error {
-	if err := validateSceneData(sceneData, e, a); err != nil {
+func validReplayFocus(point []*float64, eye []float64) bool {
+	if len(point) != 3 || point[0] == nil || point[1] == nil || point[2] == nil {
+		return false
+	}
+	x, y, z := *point[0]-eye[0], *point[1]-eye[1], *point[2]-eye[2]
+	distance := math.Hypot(math.Hypot(x, y), z)
+	return finite(distance) && distance != 0
+}
+
+func validateSceneModel(sceneData, model, metricsData []byte, e entry, a Approval, segmentedFrames int) error {
+	if err := validateSceneData(sceneData, e, a, segmentedFrames); err != nil {
 		return err
 	}
 	var s scene
