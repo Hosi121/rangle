@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>シュートの一瞬 | RANGLE</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0 auto;max-width:1040px;padding:20px clamp(16px,4vw,48px);background:#111514;color:#f4f4ec;font:16px/1.5 system-ui,sans-serif}header,section,label,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding-bottom:12px;border-bottom:1px solid #495048}header b{font:italic 900 30px Arial;letter-spacing:-2px}h1{font-size:clamp(23px,4vw,40px);letter-spacing:-.04em;margin:16px 0}button{background:#242a26;color:inherit;border:1px solid #586259;border-radius:4px;padding:8px 12px;cursor:pointer}video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#080a09;cursor:ew-resize;touch-action:pan-y}video.portrait{width:min(100%,350px);margin:auto;aspect-ratio:720/1160;object-position:var(--focus,50%) center}label{margin:10px 0;font-size:14px}input{flex:1;min-width:0;accent-color:#d9fb75}p,footer{color:#bfc9bf;font-size:14px}footer{flex-wrap:wrap;border-top:1px solid #495048;padding-top:12px}a{color:inherit}
+</style>
+<header><b>RANGLE</b><span>広州 · バスケットボール</span></header>
+<main><section><h1>シュートの一瞬</h1><button id="format" type="button" aria-pressed="false">縦構図</button></section>
+<video id="clip" playsinline muted preload="auto" aria-label="左右に回り込めるシュート"></video>
+<label>CAM 20<input id="angle" aria-label="カメラ間の視点" type="range" min="0" max="40" disabled>CAM 30</label>
+<p id="hint" role="status">映像を読み込んでいます…</p></main>
+<footer><span>VRU Basketball Guangzhou · AVS-VRU / Jiahao Wu et al. · RANGLE 再構成</span><span><a href="https://huggingface.co/datasets/BestWJH/VRU_Basketball">撮影素材</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+<script>
+const clip=document.querySelector('#clip'),angle=document.querySelector('#angle'),format=document.querySelector('#format');
+const state=JSON.parse(clip.dataset.state);let drag=null;
+angle.value=state.view;clip.classList.toggle('portrait',state.portrait);
+function display(){
+ const index=Number(angle.value);
+ format.setAttribute('aria-pressed',String(clip.classList.contains('portrait')));
+ clip.style.setProperty('--focus',state.focus[index]+'%');
+ angle.setAttribute('aria-valuetext','CAM 20からCAM 30へ '+Math.round(index*2.5)+'%');
+ if(clip.readyState>=2&&!clip.seeking&&Math.floor(clip.currentTime*25)!==index)clip.currentTime=(index+.25)/25;
+}
+function ready(){
+ angle.disabled=false;document.querySelector('#hint').textContent='左右にドラッグするか、スライダーで視点を変えられます。';display();
+}
+clip.addEventListener('loadeddata',ready);if(clip.readyState>=2)ready();
+clip.onseeked=display;angle.oninput=display;
+format.onclick=()=>{clip.classList.toggle('portrait');display()};
+clip.onpointerdown=e=>{if(!e.isPrimary||e.button!==0||angle.disabled)return;drag={id:e.pointerId,x:e.clientX,view:Number(angle.value)};clip.setPointerCapture(e.pointerId)};
+clip.onpointermove=e=>{if(drag?.id===e.pointerId){angle.value=Math.round(drag.view+(e.clientX-drag.x)*55/clip.clientWidth);display()}};
+clip.onlostpointercapture=()=>{drag=null};
+clip.onerror=()=>{document.querySelector('#hint').textContent='映像を読み込めませんでした。動画再生対応のブラウザーで開いてください。'};
+display();
+</script></html>
