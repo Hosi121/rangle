@@ -21,6 +21,10 @@ class ClipActions extends StatefulWidget {
     this.cheers = 0,
     this.cheerPulse = 0,
     this.showCommentsButton = true,
+    this.captureShareMoment,
+    this.shareCurrentAngle = false,
+    this.eventShareChannel,
+    this.onMomentShareResult,
     super.key,
   });
   final Clip clip;
@@ -32,6 +36,10 @@ class ClipActions extends StatefulWidget {
   final int cheerPulse;
   final bool showCommentsButton;
   final ClipShareAction share;
+  final Future<ShareMoment?> Function()? captureShareMoment;
+  final bool shareCurrentAngle;
+  final String? eventShareChannel;
+  final MomentShareResult? onMomentShareResult;
   @override
   State<ClipActions> createState() => _ClipActionsState();
 }
@@ -39,6 +47,7 @@ class ClipActions extends StatefulWidget {
 class _ClipActionsState extends State<ClipActions> {
   Engagement _value = const Engagement();
   bool _pending = false;
+  bool _openingShare = false;
   String? _userId;
   int _requestVersion = 0;
   @override
@@ -120,12 +129,36 @@ class _ClipActionsState extends State<ClipActions> {
     }
   }
 
-  Future<void> _share() => showClipShare(
-    context,
-    clip: widget.clip,
-    share: widget.share,
-    width: widget.sheetWidth,
-  );
+  Future<void> _share() async {
+    if (_openingShare) return;
+    final clip = widget.clip;
+    final shareCurrentAngle = widget.shareCurrentAngle;
+    _openingShare = true;
+    try {
+      final moment = await widget.captureShareMoment?.call();
+      if (!mounted ||
+          !widget.active ||
+          !identical(clip, widget.clip) ||
+          shareCurrentAngle != widget.shareCurrentAngle) {
+        return;
+      }
+      await showClipShare(
+        context,
+        account: widget.account,
+        clip: clip,
+        share: widget.share,
+        width: widget.sheetWidth,
+        position: moment?.position,
+        view: moment?.view,
+        captureImage: moment?.captureImage,
+        angleUnavailable: shareCurrentAngle && moment?.view == null,
+        eventChannel: widget.eventShareChannel,
+        onMomentShareResult: widget.onMomentShareResult,
+      );
+    } finally {
+      _openingShare = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -173,11 +206,20 @@ class _ClipActionsState extends State<ClipActions> {
           selected: _value.liked,
         ),
       if (widget.showCommentsButton)
-        action('コメント', Icons.chat_bubble_outline, () async {
-          await showComments(context, widget.clip.id, widget.account);
+        action('みんなの発見', Icons.explore_outlined, () async {
+          await showComments(
+            context,
+            widget.clip.id,
+            widget.account,
+            discoveriesOnly: true,
+          );
           await _reload();
-        }, count: _value.comments.toString()),
-      action('共有', Icons.ios_share, _share),
+        }, count: '発見'),
+      action(
+        widget.shareCurrentAngle ? '角度を共有' : '共有',
+        Icons.ios_share,
+        _share,
+      ),
     ];
     return widget.compact
         ? Row(mainAxisSize: MainAxisSize.min, children: actions)

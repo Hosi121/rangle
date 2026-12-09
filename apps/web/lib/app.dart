@@ -8,6 +8,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'data/clip_repository.dart';
 import 'data/clip_paging_controller.dart';
 import 'community/community_api.dart';
+import 'community/discovery_feed.dart';
 import 'community/account_controller.dart';
 import 'community/account_dialog.dart';
 import 'generation/generation_api.dart';
@@ -18,6 +19,9 @@ import 'publishers/publisher_home.dart';
 import 'publishers/operations_publishers_screen.dart';
 import 'publishers/public_publisher_screen.dart';
 import 'sharing/share_clip.dart';
+import 'sharing/share_arrival_stub.dart'
+    if (dart.library.js_interop) 'sharing/share_arrival_web.dart';
+import 'sharing/shared_moment_measurement.dart';
 import 'live/live_api.dart';
 import 'widgets/search_dialog.dart';
 import 'widgets/search_results_screen.dart';
@@ -42,6 +46,11 @@ class ClipFeedScreen extends StatefulWidget {
     this.initialPublicPublisherId,
     this.publisher,
     this.initialClipId,
+    this.initialClipPosition,
+    this.initialReplayView,
+    this.initialDiscovery,
+    this.initialEventReplay = false,
+    this.sharedMoment,
     this.live,
     this.liveFactory,
     this.initialLiveId,
@@ -58,6 +67,11 @@ class ClipFeedScreen extends StatefulWidget {
   final String? initialPublicPublisherId;
   final PublisherApi? publisher;
   final String? initialClipId;
+  final Duration? initialClipPosition;
+  final SharedReplayView? initialReplayView;
+  final String? initialDiscovery;
+  final bool initialEventReplay;
+  final SharedMomentMeasurement? sharedMoment;
   final LiveApi? live;
   final ViewerFactory? liveFactory;
   final String? initialLiveId;
@@ -83,7 +97,7 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
     super.initState();
     _clipId = widget.initialClipId;
     _paging = ClipPagingController(widget.repository);
-    unawaited(_paging.reset(clipId: _clipId));
+    unawaited(_loadInitialFeed());
     if (widget.community != null) {
       _account = AccountController(widget.community!);
       _account!.addListener(_accountChanged);
@@ -98,6 +112,14 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
         unawaited(_openRequestedPage());
       });
     }
+  }
+
+  Future<void> _loadInitialFeed() async {
+    await _paging.reset(clipId: _clipId);
+    if (!mounted || widget.initialClipPosition == null) return;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) => dismissShareArrival());
+    binding.ensureVisualUpdate();
   }
 
   void _accountChanged() {
@@ -155,6 +177,7 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
             ? OperationsPublishersScreen(account: _account!)
             : publisher
             ? PublisherHome(
+                community: widget.community,
                 live: widget.live,
                 liveFactory: widget.liveFactory,
                 api:
@@ -424,6 +447,15 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
                       ),
                     );
                   }
+                  final initiallyRequestedVideo =
+                      _clipId == widget.initialClipId &&
+                      _query.isEmpty &&
+                      _tag.isEmpty &&
+                      clips.first.id == _clipId &&
+                      clips.first.previewUrl != null;
+                  final initialPosition = initiallyRequestedVideo
+                      ? widget.initialClipPosition
+                      : null;
                   return _HighlightFeed(
                     key: ValueKey((_paging, _paging.generation)),
                     paging: _paging,
@@ -431,6 +463,14 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
                     viewerFactory: widget.viewerFactory,
                     sceneFactory: widget.sceneFactory,
                     account: _account,
+                    onDiscoveries: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => DiscoveryFeed(
+                          repository: widget.repository,
+                          api: _account!.api,
+                        ),
+                      ),
+                    ),
                     shareAction: widget.shareAction,
                     onOpenPublisher: () => _openGeneration(publisher: true),
                     onViewPublisher: _viewPublisher,
@@ -448,7 +488,20 @@ class _ClipFeedScreenState extends State<ClipFeedScreen> {
                         ? _query
                         : '#$_tag',
                     onLive: _openLive,
+                    initialPosition: initialPosition,
+                    initialDiscovery: initiallyRequestedVideo
+                        ? widget.initialDiscovery
+                        : null,
+                    initialReplayView: initiallyRequestedVideo
+                        ? widget.initialReplayView
+                        : null,
+                    initialEventReplay:
+                        initiallyRequestedVideo && widget.initialEventReplay,
+                    sharedMoment: initiallyRequestedVideo
+                        ? widget.sharedMoment
+                        : null,
                     initialFreeView:
+                        initialPosition == null &&
                         RegExp(r'^generated-[a-f0-9]{32}$')
                             .hasMatch(_clipId ?? '') &&
                         _query.isEmpty &&
@@ -477,6 +530,7 @@ class _HighlightFeed extends StatefulWidget {
     required this.account,
     required this.shareAction,
     required this.onSearch,
+    required this.onDiscoveries,
     required this.onLive,
     required this.onTag,
     required this.onQuery,
@@ -487,6 +541,11 @@ class _HighlightFeed extends StatefulWidget {
     required this.onViewPublisher,
     required this.filterLabel,
     this.initialFreeView = false,
+    this.initialPosition,
+    this.initialReplayView,
+    this.initialDiscovery,
+    this.initialEventReplay = false,
+    this.sharedMoment,
     super.key,
   });
   final List<Clip> clips;
@@ -495,12 +554,18 @@ class _HighlightFeed extends StatefulWidget {
   final ViewerFactory sceneFactory;
   final AccountController? account;
   final ClipShareAction shareAction;
+  final VoidCallback onDiscoveries;
   final VoidCallback onSearch, onClearSearch, onLive, onOpenPublisher;
   final VoidCallback onShowSearchResults;
   final ValueChanged<String> onTag, onQuery, onOpenClip;
   final ValueChanged<String> onViewPublisher;
   final String filterLabel;
   final bool initialFreeView;
+  final Duration? initialPosition;
+  final SharedReplayView? initialReplayView;
+  final String? initialDiscovery;
+  final bool initialEventReplay;
+  final SharedMomentMeasurement? sharedMoment;
 
   @override
   State<_HighlightFeed> createState() => _HighlightFeedState();
@@ -655,6 +720,20 @@ class _HighlightFeedState extends State<_HighlightFeed> {
                                     : null,
                                 initialFreeView:
                                     widget.initialFreeView && index == 0,
+                                initialPosition: index == 0
+                                    ? widget.initialPosition
+                                    : null,
+                                initialDiscovery: index == 0
+                                    ? widget.initialDiscovery
+                                    : null,
+                                initialReplayView: index == 0
+                                    ? widget.initialReplayView
+                                    : null,
+                                initialEventReplay:
+                                    index == 0 && widget.initialEventReplay,
+                                sharedMoment: index == 0
+                                    ? widget.sharedMoment
+                                    : null,
                               ),
                             ),
                           );
@@ -710,11 +789,22 @@ class _HighlightFeedState extends State<_HighlightFeed> {
                               child: ExcludeSemantics(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: RangleWordmark(width: 206),
+                                  child: RangleWordmark(width: 138),
                                 ),
                               ),
                             ),
                           ),
+                          if (widget.account != null)
+                            PointerInterceptor(
+                              intercepting: _freeView,
+                              child: IconButton(
+                                tooltip: '作品を横断して発見を見る',
+                                onPressed: widget.onDiscoveries,
+                                icon: const Icon(
+                                  Icons.collections_bookmark_outlined,
+                                ),
+                              ),
+                            ),
                           PointerInterceptor(
                             intercepting: _freeView,
                             child: IconButton(

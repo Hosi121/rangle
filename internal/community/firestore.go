@@ -118,23 +118,40 @@ func (s *FirestoreStore) Counts(ctx context.Context, clip string) (Counts, error
 	return Counts{likes, comments}, err
 }
 func (s *FirestoreStore) AddComment(ctx context.Context, clip string, c Comment) (Comment, error) {
-	doc := s.clip(clip).Collection("comments").Doc(c.ID)
-	_, err := doc.Create(ctx, c)
-	if status.Code(err) != codes.AlreadyExists {
-		return c, err
-	}
-	old, err := doc.Get(ctx)
-	if err != nil {
-		return Comment{}, err
-	}
-	var previous Comment
-	if err := old.DataTo(&previous); err != nil {
-		return Comment{}, err
-	}
-	if previous.Author.ID != c.Author.ID || previous.Text != c.Text {
-		return Comment{}, ErrConflict
-	}
-	return previous, nil
+	collection := s.clip(clip).Collection("comments")
+	doc := collection.Doc(c.ID)
+	var result Comment
+	err := s.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		existing, err := tx.Get(doc)
+		if err == nil {
+			if err := existing.DataTo(&result); err != nil {
+				return err
+			}
+			if !result.sameSubmission(c) {
+				return ErrConflict
+			}
+			return nil
+		}
+		if status.Code(err) != codes.NotFound {
+			return err
+		}
+		if c.ReplyTo != "" {
+			parent, err := tx.Get(collection.Doc(c.ReplyTo))
+			if err != nil {
+				return storeError(err)
+			}
+			var p Comment
+			if err := parent.DataTo(&p); err != nil {
+				return err
+			}
+			if p.ReplayTime == "" {
+				return ErrNotFound
+			}
+		}
+		result = c
+		return tx.Create(doc, c)
+	})
+	return result, err
 }
 func (s *FirestoreStore) Comments(ctx context.Context, clip string, after *CommentCursor, limit int) ([]Comment, error) {
 	collection := s.clip(clip).Collection("comments")
@@ -142,6 +159,20 @@ func (s *FirestoreStore) Comments(ctx context.Context, clip string, after *Comme
 	if after != nil {
 		query = query.StartAfter(after.CreatedAt, collection.Doc(after.ID))
 	}
+	return readComments(ctx, query)
+}
+
+func (s *FirestoreStore) Discoveries(ctx context.Context, clip string, after *DiscoveryCursor, limit int) ([]Comment, error) {
+	collection := s.clip(clip).Collection("comments")
+	// Ordering by this optional field excludes ordinary comments from the index scan.
+	query := collection.OrderBy("replay_time", firestore.Asc).OrderBy(firestore.DocumentID, firestore.Asc).Limit(limit)
+	if after != nil {
+		query = query.StartAfter(after.Time, collection.Doc(after.ID))
+	}
+	return readComments(ctx, query)
+}
+
+func readComments(ctx context.Context, query firestore.Query) ([]Comment, error) {
 	iter := query.Documents(ctx)
 	defer iter.Stop()
 	comments := make([]Comment, 0)
@@ -160,6 +191,15 @@ func (s *FirestoreStore) Comments(ctx context.Context, clip string, after *Comme
 		comments = append(comments, c)
 	}
 	return comments, nil
+}
+func (s *FirestoreStore) Comment(ctx context.Context, clip, id string) (Comment, error) {
+	doc, err := s.clip(clip).Collection("comments").Doc(id).Get(ctx)
+	if err != nil {
+		return Comment{}, storeError(err)
+	}
+	var row Comment
+	err = doc.DataTo(&row)
+	return row, err
 }
 func (s *FirestoreStore) DeleteComment(ctx context.Context, clip, id, user string) error {
 	doc := s.clip(clip).Collection("comments").Doc(id)

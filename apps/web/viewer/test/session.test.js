@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseManifest, SceneSession } from '../src/session.js';
+import { PerspectiveCamera, Vector3 } from 'three';
 
 const manifest = () => ({ version: 1, frameRate: 25,
   camera: { position: [0, 1, 2], lookAt: [0, 0, 0], up: [0, 1, 0], fovYDegrees: 50 },
@@ -34,6 +35,37 @@ function harness() {
     notify: (message) => messages.push(message) });
   return { session, viewer, messages, frameLoader };
 }
+
+test('a replay view arrives before the first viewer is created', async () => {
+  const camera = new PerspectiveCamera();
+  const target = new Vector3();
+  const viewer = { camera, controls: { target, update() { camera.lookAt(target); } },
+    forceRenderNextFrame() {} };
+  const underlying = harness();
+  const reports = [];
+  const session = new SceneSession({ createViewer: () => viewer, frameLoader: underlying.frameLoader,
+    notify: report => reports.push(report) });
+  const view = [-.25, .25, -1, 0, .25, 0, 0, -1, 0, 1.65];
+  let drawn = [...view];
+  session.temporal = { cancelReplacement() {}, async dispose() {}, captureView: () => drawn, present(frame, playing) {
+    assert.deepEqual([frame, playing], [33, false]);
+    session.createViewer(manifest().camera);
+    assert.deepEqual(camera.position.toArray(), [-.25, .25, -1]);
+    assert.deepEqual(target.toArray(), [0, .25, 0]);
+    assert.equal(camera.zoom, 1.65);
+  } };
+  await session.present(33, false, 7, view);
+  session.notify({ type: 'ready', frame: 33, presentationId: 6 });
+  assert.equal(reports.at(-1).sharedViewDrawn, undefined);
+  session.notify({ type: 'ready', frame: 33, presentationId: 7 });
+  assert.equal(reports.at(-1).sharedViewDrawn, true);
+  await session.present(33, false, 8, view);
+  drawn = [...view];
+  drawn[9] = 1;
+  session.notify({ type: 'ready', frame: 33, presentationId: 8 });
+  assert.equal(reports.at(-1).sharedViewDrawn, undefined);
+  await session.dispose();
+});
 
 test('default manifest fetch retains the global receiver required by browser fetch', async () => {
   const originalFetch = globalThis.fetch;

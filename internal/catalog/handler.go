@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,18 +20,40 @@ import (
 const feedPath = "/api/v1/clips"
 const catalogSHAHeader = "X-Rangle-Catalog-SHA256"
 
+// FeaturedReplay is a publisher-selected frame and optional opening camera.
+type FeaturedReplay struct {
+	PositionMS *int      `json:"position_ms"`
+	Label      string    `json:"label"`
+	Camera     []float64 `json:"camera,omitempty"`
+}
+
+func (r *FeaturedReplay) publicFields() (*FeaturedReplay, []float64) {
+	if r == nil {
+		return nil, nil
+	}
+	position := *r.PositionMS
+	// Older players require precisely position_ms and label inside featured_replay.
+	return &FeaturedReplay{PositionMS: &position, Label: r.Label}, slices.Clone(r.Camera)
+}
+
 type PublicClip struct {
-	Context     *sports.Context `json:"context,omitempty" firestore:"context,omitempty"`
-	ID          string          `json:"id"`
-	Revision    string          `json:"revision"`
-	Title       string          `json:"title"`
-	Sport       string          `json:"sport"`
-	Description string          `json:"description"`
-	Tags        []string        `json:"tags,omitempty"`
-	Codec       string          `json:"codec,omitempty"`
-	ManifestURL string          `json:"manifest_url,omitempty"`
-	PreviewURL  string          `json:"preview_url,omitempty"`
-	SceneURL    string          `json:"scene_url,omitempty"`
+	Context              *sports.Context `json:"context,omitempty" firestore:"context,omitempty"`
+	ID                   string          `json:"id"`
+	Revision             string          `json:"revision"`
+	Title                string          `json:"title"`
+	Sport                string          `json:"sport"`
+	Description          string          `json:"description"`
+	Tags                 []string        `json:"tags,omitempty"`
+	Codec                string          `json:"codec,omitempty"`
+	ManifestURL          string          `json:"manifest_url,omitempty"`
+	PreviewURL           string          `json:"preview_url,omitempty"`
+	PreviewFrameRate     float64         `json:"preview_frame_rate,omitempty"`
+	ReplayFocusSubject   string          `json:"replay_focus_subject,omitempty"`
+	ReplayViewRevision   string          `json:"replay_view_revision,omitempty"`
+	FeaturedReplay       *FeaturedReplay `json:"featured_replay,omitempty"`
+	FeaturedReplayCamera []float64       `json:"featured_replay_camera,omitempty"`
+	EventHighlights      bool            `json:"event_highlights,omitempty"`
+	SceneURL             string          `json:"scene_url,omitempty"`
 }
 
 type clipView = PublicClip
@@ -54,6 +77,12 @@ type jsonDocument struct {
 // optional HTTP(S) origin (no path, credentials, query, or fragment), normally a
 // CDN. Relative manifest URLs inside the transport document keep their identity.
 func NewHandler(c *Catalog, assetOrigin string) (http.Handler, error) {
+	return NewHandlerWithEventHighlights(c, assetOrigin, nil)
+}
+
+// NewHandlerWithEventHighlights marks clips with another published play in a
+// reviewed collection served by this application.
+func NewHandlerWithEventHighlights(c *Catalog, assetOrigin string, eventHighlights map[string]bool) (http.Handler, error) {
 	if c == nil {
 		return nil, fmt.Errorf("catalog is required")
 	}
@@ -79,12 +108,19 @@ func NewHandler(c *Catalog, assetOrigin string) (http.Handler, error) {
 		if len(tags) == 0 && validTag(entry.Sport) {
 			tags = []string{strings.ToLower(entry.Sport)}
 		}
+		featured, camera := entry.FeaturedReplay.publicFields()
 		view := clipView{
 			ID: entry.Manifest.ClipID, Revision: entry.Manifest.Revision,
 			Title: entry.Title, Sport: entry.Sport, Description: entry.Description,
 			Codec: entry.Manifest.Codec, ManifestURL: resolve(entry.Manifest.URL()),
 			PreviewURL: resolve(entry.PreviewURL), SceneURL: resolve(entry.SceneURL),
-			Tags: tags, Context: entry.Context,
+			PreviewFrameRate:     entry.PreviewFrameRate,
+			ReplayFocusSubject:   entry.ReplayFocusSubject,
+			ReplayViewRevision:   entry.ReplayViewRevision,
+			FeaturedReplay:       featured,
+			FeaturedReplayCamera: camera,
+			EventHighlights:      eventHighlights[entry.Manifest.ClipID],
+			Tags:                 tags, Context: entry.Context,
 		}
 		data, err := json.Marshal(view)
 		if err != nil {

@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { constants, deflateSync, gzipSync } from 'node:zlib';
+import { constants, deflateSync, gunzipSync, gzipSync } from 'node:zlib';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { decodeTemporal, packTemporal, temporalHeader } from '../src/temporal-codec.js';
+import { fileURLToPath } from 'node:url';
+import { encodePausedFrame } from '../bake-temporal-frame.mjs';
+import { decodeTemporal, packFrozenTemporal, packTemporal, temporalHeader } from '../src/temporal-codec.js';
+import { opacityByte } from '../src/temporal-sort.js';
 
 function fixture(count = 4099) {
   const data = new ArrayBuffer(32 + count * 56), view = new DataView(data), bytes = new Uint8Array(data);
@@ -17,6 +20,42 @@ function fixture(count = 4099) {
   return data;
 }
 const pack = data => packTemporal(data, bytes => gzipSync(bytes, { level: 6 }));
+
+test('paused packing preserves every rendered alpha level at all local frames', async () => {
+  const source = fixture(256), view = new DataView(source), sourceBytes = new Uint8Array(source);
+  sourceBytes.fill(0, 32);
+  for (let alpha = 0; alpha < 256; alpha++) {
+    const offset = 32 + alpha * 56;
+    new Float32Array(source, offset, 6).set([alpha, 0, -2, .01, .01, .01]);
+    sourceBytes.set([alpha ^ 255, alpha, alpha ^ 31, alpha, 255, 128, 128, 128], offset + 24);
+    view.setFloat32(offset + 48, 1, true);
+    view.setFloat32(offset + 52, alpha / 255, true);
+  }
+  const { encoded, raw, sourceIds } = await encodePausedFrame(source, 0);
+  assert.deepEqual(await decodeTemporal(encoded), raw);
+  const compact = packFrozenTemporal(raw, gzipSync);
+  assert.equal(temporalHeader(compact).frozen, true);
+  assert.deepEqual(await decodeTemporal(compact), raw);
+  assert.deepEqual([...sourceIds], Array.from({ length: 255 }, (_, id) => id + 1));
+  const paused = new DataView(raw);
+  for (const [id, alpha] of sourceIds.entries()) {
+    const offset = 32 + id * 56;
+    assert.equal(paused.getFloat32(offset, true), alpha);
+    assert.equal(paused.getUint8(offset + 27), 255);
+    const peak = paused.getFloat32(offset + 52, true), life = paused.getFloat32(offset + 48, true);
+    for (let frame = 0; frame < 20; frame++) {
+      assert.equal(opacityByte(peak, Math.fround(frame / 25), 0, life), alpha);
+    }
+  }
+  const moving = raw.slice(0);
+  new DataView(moving).setFloat32(32 + 40, .1, true);
+  assert.throws(() => packFrozenTemporal(moving, gzipSync), /canonical baked frame/);
+
+  const columns = gunzipSync(new Uint8Array(compact, 32));
+  columns[27 * 255] = 0;
+  const corrupt = Uint8Array.from(Buffer.concat([Buffer.from(compact, 0, 32), gzipSync(columns)]));
+  await assert.rejects(decodeTemporal(corrupt.buffer), /Invalid frozen opacity/);
+});
 
 test('native zlib boundary verification rejects bytes after its checksum', async () => {
   const source = Buffer.from('boundary-check'), encoded = deflateSync(source);
@@ -162,7 +201,7 @@ test('offline packer verifies a round trip and refuses to overwrite a published 
     const input = join(directory, 'input.rgs'), output = join(directory, 'output.rgs');
     const raw = fixture();
     await writeFile(input, new Uint8Array(raw));
-    const run = () => spawnSync(process.execPath, [new URL('../pack-temporal.mjs', import.meta.url).pathname, input, output], { encoding: 'utf8' });
+    const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('../pack-temporal.mjs', import.meta.url)), input, output], { encoding: 'utf8' });
     const first = run(); assert.equal(first.status, 0, first.stderr);
     const summary = JSON.parse(first.stdout);
     assert.ok(summary.outputBytes < summary.inputBytes);
@@ -184,7 +223,7 @@ test('explicit RLE packing keeps the existing codec and falls back to raw when l
       const output = join(directory, `${compressible}-output.rgs`);
       await writeFile(input, new Uint8Array(raw));
       const run = spawnSync(process.execPath, [
-        new URL('../pack-temporal.mjs', import.meta.url).pathname, input, output, '--strategy=rle',
+        fileURLToPath(new URL('../pack-temporal.mjs', import.meta.url)), input, output, '--strategy=rle',
       ], { encoding: 'utf8' });
       assert.equal(run.status, 0, run.stderr);
       const summary = JSON.parse(run.stdout);
@@ -222,7 +261,7 @@ test('auto packing selects the smaller stream and keeps default on an equal-size
       const output = join(directory, `${pattern}-output.rgs`);
       await writeFile(input, new Uint8Array(raw));
       const run = spawnSync(process.execPath, [
-        new URL('../pack-temporal.mjs', import.meta.url).pathname, input, output, '--strategy=auto',
+        fileURLToPath(new URL('../pack-temporal.mjs', import.meta.url)), input, output, '--strategy=auto',
       ], { encoding: 'utf8' });
       assert.equal(run.status, 0, run.stderr);
       const summary = JSON.parse(run.stdout);

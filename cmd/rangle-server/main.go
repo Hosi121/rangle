@@ -26,11 +26,15 @@ func main() {
 
 	address := flag.String("listen", defaultAddress, "IP:port; defaults to PORT when set")
 	uiRoot := flag.String("ui-root", "", "directory containing the compiled Web index.html")
+	shareOrigin := flag.String("share-origin", os.Getenv("RANGLE_SHARE_ORIGIN"), "canonical application origin for public clip cards")
+	organizerContact := flag.String("organizer-contact", os.Getenv("RANGLE_ORGANIZER_CONTACT_URL"), "optional public HTTPS form for organizer inquiries")
 	sceneDir := flag.String("scene-dir", "", "optional directory containing scene.json and its frames")
 	sceneID := flag.String("scene-id", "", "URL ID for the optional scene")
 	catalogFile := flag.String("catalog", "", "version-1 clip catalog JSON")
 	assetRoot := flag.String("asset-root", "", "directory containing published assets at their URL paths")
 	assetOrigin := flag.String("asset-origin", "", "optional external HTTP(S) media origin advertised by the API")
+	sharePilotClips := flag.String("share-pilot-clips", os.Getenv("RANGLE_SHARE_PILOT_CLIPS"), "comma-separated public video clip IDs for the optional share measurement pilot")
+	withdrawnClips := flag.String("withdrawn-clips", os.Getenv("RANGLE_WITHDRAWN_CLIPS"), "comma-separated static clip IDs to stop serving without removing files")
 	communityMemory := flag.Bool("community-memory", false, "ephemeral community store for loopback-only local demos")
 	firestoreProject := flag.String("firestore-project", os.Getenv("RANGLE_FIRESTORE_PROJECT"), "project for the persistent community database")
 	firestoreDatabase := flag.String("firestore-database", "rangle-stg", "dedicated Firestore database ID")
@@ -54,10 +58,12 @@ func main() {
 	defer stop()
 
 	cfg := config{
-		Web:                     appserver.Config{UIRoot: *uiRoot, SceneDir: *sceneDir, SceneID: *sceneID},
+		Web:                     appserver.Config{UIRoot: *uiRoot, SceneDir: *sceneDir, SceneID: *sceneID, ShareOrigin: *shareOrigin, OrganizerContactURL: *organizerContact},
 		CatalogFile:             *catalogFile,
 		AssetRoot:               *assetRoot,
 		AssetOrigin:             *assetOrigin,
+		SharePilotClips:         *sharePilotClips,
+		WithdrawnClips:          *withdrawnClips,
 		CommunityMemory:         *communityMemory,
 		FirestoreProject:        *firestoreProject,
 		FirestoreDatabase:       *firestoreDatabase,

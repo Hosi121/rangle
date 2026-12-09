@@ -12,7 +12,9 @@ import (
 func limitAPIRequests(next http.Handler, logger *slog.Logger) http.Handler {
 	limited := serverlimit.New(next, logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == generation.SyncPath {
+		p := r.URL.Path
+		// Pilot reporting is bounded by a separate gate when its route is enabled.
+		if (strings.HasPrefix(p, "/api/") && p != sharePilotPath) || p == generation.SyncPath {
 			limited.ServeHTTP(w, r)
 			return
 		}

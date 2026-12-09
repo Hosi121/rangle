@@ -17,13 +17,15 @@
     a { display: inline-flex; align-items: center; min-height: 3rem; padding: .75rem 1.5rem; border-radius: 2rem; background: #b9ef7e; color: #1c2b12; font-weight: 700; text-decoration: none; }
     a:hover { text-decoration: underline; }
     a:focus-visible { outline: 2px solid #b9ef7e; outline-offset: 6px; }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; }
+    .organizer { background: transparent; color: #e4eadf; padding-inline: .25rem; text-decoration: underline; text-underline-offset: 4px; }
   </style>
 </head>
 <body>
   <main>
     <h1>rangle</h1>
     <p>スポーツの一瞬を、違う角度から。<br>映像と自由視点で、ハイライトを見返す。</p>
-    <a href="/demo/">デモを開く</a>
+    <div class="actions"><a href="/demo/">デモを開く</a><a class="organizer" href="/demo/organizers.html">大会の主催者へ</a></div>
   </main>
 </body>
 </html>

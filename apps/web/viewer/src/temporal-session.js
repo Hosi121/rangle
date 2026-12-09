@@ -5,6 +5,7 @@ import { PlaybackClock } from './playback-clock.js';
 import { attachPlaybackGestures } from './playback-gestures.js';
 import { prepareLiveMesh } from './live-model.js';
 import { checkTemporalTimeline } from './temporal-codec.js';
+import { captureReplayCamera, matchesReplayCamera } from './replay-camera.js';
 
 const noSort = Promise.resolve(false);
 
@@ -25,11 +26,12 @@ export class TemporalSession {
     this.disposed = false;
   }
 
-  load(manifest, { autoplay = false, strict = false, sha256, bytes, continuity = null } = {}) {
+  load(manifest, { autoplay = false, strict = false, sha256, bytes, continuity = null, initialFrame = 0 } = {}) {
     this.continuity = continuity;
     this.live = strict;
     this.userPaused = false;
     this.manifest = manifest;
+    this.initialFrame = initialFrame;
     this.clock = new PlaybackClock(manifest.frameCount, manifest.frameRate, undefined, { loop: !this.live });
     this.clock.suspend(this.paused);
     if (autoplay) this.clock.toggle();
@@ -80,7 +82,7 @@ export class TemporalSession {
     this.releaseGestures = attachPlaybackGestures(this.viewer.renderer.domElement, () => this.togglePlayback());
     this.viewer.updateForRendererSizeChanges();
     if (this.continuity) this.notify({ type: 'prepared', ...this.continuity });
-    else this.pendingSeek = { frame: 0, position: 0 };
+    else this.pendingSeek = { frame: this.initialFrame, position: this.initialFrame / this.manifest.frameRate };
     if (this.pendingSeek) this.queue();
   }
 
@@ -91,16 +93,17 @@ export class TemporalSession {
     desired.updateMatrixWorld();
     this.viewer.splatMesh.updateMatrixWorld();
     const position = this.pendingSeek?.position ?? this.clock.value();
-    const normalized = Math.fround(position / this.clock.duration);
-    if (!this.pendingSeek && this.lastRequest?.time === normalized &&
+    const time = Math.fround(position);
+    if (!this.pendingSeek && this.lastRequest?.time === time &&
         this.lastRequest.camera.matrixWorld.equals(desired.matrixWorld) &&
         this.lastRequest.camera.projectionMatrix.equals(desired.projectionMatrix)) return;
     this.view.copy(desired.matrixWorldInverse).multiply(this.viewer.splatMesh.matrixWorld);
     const camera = desired.clone();
-    this.job = { id: ++this.sequence, time: normalized, position, camera,
+    this.job = { id: ++this.sequence, time, position, camera,
+      target: this.viewer.controls?.target.clone(),
       epoch: this.epoch, seek: this.pendingSeek };
-    this.lastRequest = { time: normalized, camera };
-    const message = { type: 'sort', id: this.job.id, time: normalized,
+    this.lastRequest = { time, camera };
+    const message = { type: 'sort', id: this.job.id, time,
       view: this.view.toArray(), recycle: this.recycle };
     this.recycle = null;
     this.worker.postMessage(message, message.recycle ? [message.recycle] : []);
@@ -115,6 +118,7 @@ export class TemporalSession {
     this.viewer.splatMesh.updateRenderIndexes(data.indexes, data.active);
     this.material.setTime(job.time);
     this.displayCamera.copy(job.camera);
+    this.displayTarget = job.target;
     this.position = job.position;
     this.viewer.forceRenderNextFrame();
     const firstFrame = !this.initialized;
@@ -138,12 +142,30 @@ export class TemporalSession {
         canPlay: true, playing: job.seek.presentationId !== undefined ? this.clock.playing :
           this.clock.playing && !this.clock.ended && !this.paused,
         ...(job.seek.presentationId !== undefined ? { presentationId: job.seek.presentationId } : {}) });
-      job.seek.resolve?.();
+      job.seek.resolve?.(true);
     } else this.progress();
     if (firstFrame) this.resolveLoad();
     // A user seek supersedes the old request immediately. Automatic playback
     // waits for the viewer's next RAF, rather than spinning the worker freely.
     if (this.pendingSeek) this.queue();
+  }
+
+  captureView() { return captureReplayCamera(this.displayCamera, this.displayTarget); }
+
+  async drawPausedCamera() {
+    if (this.disposed || this.paused || !this.initialized ||
+        this.clock.playing || this.pendingSeek || this.activeReplacement) return false;
+    const requested = captureReplayCamera(this.viewer.camera, this.viewer.controls?.target);
+    if (!requested) return false;
+    if (!matchesReplayCamera(requested, this.captureView())) {
+      const frame = Math.round(this.position * this.manifest.frameRate);
+      if (!await this.seek(frame)) return false;
+    }
+    if (this.disposed || this.paused || this.clock.playing || this.pendingSeek || this.activeReplacement ||
+        !matchesReplayCamera(requested, this.captureView())) return false;
+    this.viewer.updateSplatMesh();
+    this.viewer.render();
+    return true;
   }
 
   progress(force = false) {
@@ -164,14 +186,25 @@ export class TemporalSession {
     active?.resolve(false);
   }
 
+  prepareNext(manifest, { sha256, bytes, signal }) {
+    let activate;
+    const activation = new Promise(resolve => { activate = resolve; });
+    const result = this.replace(manifest, { sha256, bytes, signal, activation });
+    return frame => { activate(frame); return result; };
+  }
+
   /** At most one candidate worker/mesh, alongside the current interactive model. */
-  replace(manifest, { sha256, bytes } = {}) {
-    if (this.disposed || !this.initialized || this.paused) return Promise.resolve(false);
+  replace(manifest, { sha256, bytes, initialFrame = 0, signal, activation } = {}) {
+    if (this.disposed || !this.initialized || this.paused || signal?.aborted || !Number.isInteger(initialFrame) ||
+        initialFrame < 0 || initialFrame >= manifest.frameCount) return Promise.resolve(false);
     for (const request of [this.activeReplacement, this.pendingReplacement]) {
-      if (request?.manifest.temporal.url === manifest.temporal.url && request.sha256 === sha256) return request.promise;
+      if (request?.manifest.temporal.url === manifest.temporal.url && request.sha256 === sha256 &&
+          request.initialFrame === initialFrame && request.activation === activation &&
+          request.signal === signal) return request.promise;
     }
     let resolve;
-    const request = { manifest, sha256, bytes, promise: new Promise(done => { resolve = done; }), resolve: value => resolve(value) };
+    const request = { manifest, sha256, bytes, initialFrame, signal, activation,
+      promise: new Promise(done => { resolve = done; }), resolve: value => resolve(value) };
     this.pendingReplacement?.resolve(false);
     this.pendingReplacement = request;
     this.drainReplacement();
@@ -188,25 +221,43 @@ export class TemporalSession {
       this.activeReplacement = null;
       this.drainReplacement();
     };
-    try { void this.replaceActive(request.manifest, request.sha256, request.bytes).then(finish, () => finish(false)); }
+    try { void this.replaceActive(request).then(finish, () => finish(false)); }
     catch { finish(false); }
   }
 
-  replaceActive(manifest, sha256, bytes) {
+  replaceActive({ manifest, sha256, bytes, initialFrame, signal, activation }) {
+    if (signal?.aborted) return Promise.resolve(false);
     const worker = this.createWorker();
-    let candidate, camera, sortId, finished = false;
+    let candidate, camera, target, sortId, position, time, finished = false;
     return new Promise(resolve => {
+      const cancel = () => finish(false);
       const finish = (ok) => {
         if (finished) return;
         finished = true;
         clearTimeout(timeout);
+        signal?.removeEventListener('abort', cancel);
         if (!ok) { worker.terminate(); candidate?.dispose(); }
         if (this.replacement?.worker === worker) this.replacement = null;
         resolve(ok);
       };
-      const timeout = setTimeout(() => finish(false), 30000);
-      this.replacement = { worker, cancel: () => finish(false) };
-      worker.addEventListener('error', () => finish(false));
+      let timeout = setTimeout(cancel, 30000);
+      this.replacement = { worker, cancel };
+      signal?.addEventListener('abort', cancel, { once: true });
+      worker.addEventListener('error', cancel);
+      const sortCandidate = (data, frame) => {
+        if (finished) return;
+        if (!Number.isInteger(frame) || frame < 0 || frame >= manifest.frameCount) return finish(false);
+        position = frame / manifest.frameRate;
+        time = Math.fround(position);
+        candidate = this.prepareReplacement(this.viewer, data);
+        camera = this.viewer.camera.clone();
+        camera.updateMatrixWorld();
+        target = this.viewer.controls?.target.clone();
+        candidate.mesh.updateMatrixWorld();
+        const view = new Matrix4().copy(camera.matrixWorldInverse).multiply(candidate.mesh.matrixWorld);
+        sortId = ++this.sequence;
+        worker.postMessage({ type: 'sort', id: sortId, time, view: view.toArray() });
+      };
       worker.addEventListener('message', ({ data }) => {
         if (finished) {
           if (this.worker === worker && !this.disposed) {
@@ -219,23 +270,25 @@ export class TemporalSession {
           if (data.type === 'error') return finish(false);
           if (data.type === 'model') {
             checkTemporalTimeline(data, manifest);
-            candidate = this.prepareReplacement(this.viewer, data);
-            camera = this.viewer.camera.clone();
-            camera.updateMatrixWorld();
-            candidate.mesh.updateMatrixWorld();
-            const view = new Matrix4().copy(camera.matrixWorldInverse).multiply(candidate.mesh.matrixWorld);
-            sortId = ++this.sequence;
-            worker.postMessage({ type: 'sort', id: sortId, time: 0, view: view.toArray() });
+            if (activation) {
+              // Keep the verified model on the CPU until its frame is requested.
+              clearTimeout(timeout);
+              void activation.then(frame => {
+                if (finished) return;
+                timeout = setTimeout(cancel, 30000);
+                sortCandidate(data, frame);
+              }).catch(cancel);
+            } else sortCandidate(data, initialFrame);
           } else if (data.type === 'sorted' && data.id === sortId && candidate) {
             candidate.mesh.devicePixelRatio = this.viewer.devicePixelRatio;
             candidate.mesh.updateRenderIndexes(data.indexes, data.active);
-            candidate.material.setTime(0);
+            candidate.material.setTime(time);
             const oldMesh = this.viewer.splatMesh, oldCamera = this.displayCamera;
             this.viewer.splatMesh = candidate.mesh;
             this.displayCamera = camera;
             try {
-              // Commit only after one real draw succeeds. The same canvas,
-              // desired camera and OrbitControls remain owned by this viewer.
+              // Draw the requested frame before committing the candidate.
+              // This keeps the previous frame visible while the new model sorts.
               this.viewer.updateSplatMesh();
               this.viewer.render();
             } catch (error) {
@@ -251,14 +304,17 @@ export class TemporalSession {
             this.worker = worker;
             this.material = candidate.material;
             this.manifest = manifest;
+            this.displayTarget = target;
             this.clock = new PlaybackClock(manifest.frameCount, manifest.frameRate, undefined, { loop: !this.live });
+            this.clock.seek(position);
             this.clock.suspend(this.paused);
             if (wasPlaying) this.clock.toggle();
             this.epoch++;
             this.pendingSeek?.resolve?.();
-            this.job = this.pendingSeek = this.lastRequest = null;
+            this.job = this.pendingSeek = null;
+            this.lastRequest = { time, camera };
             this.recycle = data.indexes.buffer;
-            this.position = 0;
+            this.position = position;
             this.progress(true);
             finish(true);
           }

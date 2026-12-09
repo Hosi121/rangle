@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#181410">
+  <meta name="description" content="スポーツ大会・制作実演向けの自由視点リプレイ。初回の提供内容と、見積もりに必要な撮影・素材条件を確認できます。">
+  <title>イベントでRANGLEを使う</title>
+  <!-- rangle-organizer-pilot -->
+  <style>
+    :root { color-scheme: light; color: #201914; background: #f5efe4; font-family: system-ui, "Yu Gothic UI", sans-serif; --accent: #96331b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: inherit; text-underline-offset: 4px; }
+    :focus-visible { outline: 3px solid #bd4a22; outline-offset: 4px; }
+    .wrap { width: min(calc(100% - 40px), 1030px); margin-inline: auto; }
+    header { background: #181410; color: #fff2df; }
+    nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 19px; border-bottom: 1px solid #675444; }
+    .brand { font: italic 900 24px/1 system-ui, sans-serif; letter-spacing: -.07em; text-decoration: none; }
+    .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(22px, 4vw, 48px); align-items: center; padding-block: 46px 38px; }
+    .hero p { color: #ead7c3; line-height: 1.65; }
+    .check-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 15px; border-radius: 3px; background: #ff9267; color: #24140e; font-weight: 700; text-decoration: none; }
+    .check-link:hover { text-decoration: underline; }
+    h1 { font-size: clamp(2.25rem, 5.8vw, 4.15rem); line-height: 1.12; letter-spacing: -.075em; margin: 12px 0 18px; }
+    h2 { margin: 0 0 12px; line-height: 1.32; letter-spacing: -.045em; font-size: clamp(1.45rem, 3.8vw, 2rem); }
+    figure { margin: 0; }
+    figure img { display: block; width: 100%; aspect-ratio: 3 / 1; height: auto; object-fit: cover; border-bottom: 4px solid #ff8251; }
+    figcaption { margin-top: 9px; color: #ead7c3; font-size: .78rem; line-height: 1.5; }
+    main { padding-block: 34px 64px; }
+    .offer { display: grid; grid-template-columns: 1.2fr 1fr; gap: clamp(20px, 4vw, 46px); padding-bottom: 28px; border-bottom: 1px solid #a39583; }
+    .offer p, .check p { line-height: 1.65; margin: 9px 0; }
+    .price { margin: 0; align-self: start; padding: 4px 0 6px 20px; border-left: 4px solid #bd4a22; }
+    .price strong { display: block; color: var(--accent); font-size: clamp(1.55rem, 4.2vw, 2.4rem); line-height: 1.24; }
+    .price span { display: block; margin-top: 7px; line-height: 1.6; }
+    .check { padding-block: 30px 0; max-width: 780px; }
+    form { margin-top: 18px; }
+    label { display: block; min-width: 0; font-weight: 650; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin-bottom: 16px; }
+    .preflight { margin: 0 0 20px; padding: 14px 16px; border: 1px solid #a39583; border-radius: 3px; }
+    .preflight summary { font-weight: 700; cursor: pointer; }
+    .preflight fieldset { border: 0; margin: 14px 0 0; padding: 0; min-inline-size: 0; }
+    .preflight .row { margin-top: 14px; margin-bottom: 10px; }
+    .preflight .window-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .preflight ul { padding-inline-start: 22px; margin-block: 8px; }
+    .preflight li { margin-block: 4px; overflow-wrap: anywhere; }
+    .preflight input[type="file"] { color: #40352a; padding-inline: 8px; }
+    .preflight .clear { margin-top: 8px; min-height: 44px; padding: 4px 8px; background: transparent; border-color: #a39583; color: var(--accent); }
+    .window { margin-top: 12px; padding-top: 12px; border-top: 1px solid #c8b9a8; }
+    .window h4 { margin: 0; }
+    .window p { color: #675344; }
+    input, select, button { font: inherit; }
+    input, select { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; margin-top: 6px; padding: 8px 10px; border: 1px solid #927d6a; border-radius: 3px; color: #201914; background: #fffcf6; }
+    button { border: 1px solid #6c2515; border-radius: 3px; min-height: 48px; max-width: 100%; padding: 10px 17px; background: var(--accent); color: white; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: default; }
+    .result { margin-top: 20px; background: #fffaf2; border-left: 4px solid #bd4a22; padding: 20px; }
+    .result h3 { margin: 0; font-size: 1.2rem; }
+    .result p { overflow-wrap: anywhere; }
+    .result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .result-actions .secondary { display: inline-flex; align-items: center; min-height: 48px; padding: 9px 14px; border: 1px solid #927d6a; border-radius: 3px; color: var(--accent); background: transparent; font-weight: 700; }
+    .result-actions a.secondary { text-decoration: none; }
+    .result-actions a.secondary:hover { text-decoration: underline; }
+    .consultation { margin-top: 14px; }
+    .consultation summary { font-size: .9rem; cursor: pointer; }
+    .consultation textarea { display: block; width: 100%; min-height: 145px; resize: vertical; margin-top: 9px; padding: 10px; border: 1px solid #927d6a; border-radius: 3px; background: #fffcf6; color: #201914; font: inherit; }
+    .muted { font-size: .86rem; color: #675344; }
+    [hidden] { display: none !important; }
+    @media (max-width: 620px) {
+      .wrap { width: calc(100% - 32px); }
+      .hero, .offer, .row { grid-template-columns: minmax(0, 1fr); }
+      .hero { padding-block: 29px; }
+      .row { gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="wrap"><a class="brand" href="/" aria-label="RANGLE ホーム">RANGLE</a><a href="/demo/">リプレイを試す</a></nav>
+    <div class="wrap hero">
+      <div>
+        <p>スポーツ大会・制作実演の主催者へ</p>
+        <h1>あのパスも、筆先も。<br>観客が見る角度を選べます。</h1>
+        <p>会場で見逃したパスの行方や、絵の具を取る筆の動き。映像を長押しすると、その一瞬を別の角度から見られます。</p>
+        <p><a href="/demo/">リプレイのデモを見る</a></p>
+        <a class="check-link" href="#check-title">イベントの素材を確認する</a>
+      </div>
+      <figure>
+        <img src="organizer-replay.webp" alt="同じパスを二つの角度から見たコート" width="1288" height="360">
+        <figcaption>自由視点で描画した同じ瞬間。映像素材 <a href="https://huggingface.co/datasets/BestWJH/VRU_Basketball">AVS-VRU / Jiahao Wu ほか</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）</figcaption>
+      </figure>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="offer" aria-labelledby="offer-title">
+      <div>
+        <h2 id="offer-title">1日・1会場の試作プラン</h2>
+        <p>1日・1会場のハイライトを最大3本（1本6〜10秒）。展示PCでの体験と、観客のスマホ向け配信から選べます。会場展示では端末上の作品別操作を集計し、オンライン配信では公開範囲と期間を確認します。</p>
+      </div>
+      <p class="price"><strong>個別にお見積もり</strong><span>素材の同期・校正、利用条件、撮影の有無を確認して制作・配信費をご案内します。</span></p>
+    </section>
+    <section class="check" aria-labelledby="check-title">
+      <h2 id="check-title">イベントの素材を確認する</h2>
+      <p>撮影と映像利用の状況を選ぶと、見積もりの前に確認することが分かります。</p>
+      <form id="brief" autocomplete="off" method="dialog">
+        <div class="row">
+          <label>イベント名<input name="eventName" required maxlength="120" placeholder="例　社会人バスケ交流大会、公開アトリエ"></label>
+          <label>実施形態<select name="delivery"><option value="venue">会場の展示PCで体験</option><option value="online">観客のスマホ向けにオンライン配信</option></select></label>
+          <label>想定予算の上限（税別・円、任意）<input name="budgetLimit" type="number" min="0" max="1000000000" step="1" placeholder="未定の場合は空欄"></label>
+          <label>開催日（任意）<input type="date" name="eventDate"></label>
+        </div>
+        <div class="row">
+          <label>撮影・素材<select name="capture" required>
+            <option value="">選択してください</option>
+            <option value="ready">同期・校正済みの多視点映像がある</option>
+            <option value="check">多視点映像はある。同期・校正は未確認</option>
+            <option value="plan">これから撮影を計画する</option>
+          </select></label>
+          <label>映像の利用<select name="rights" required>
+            <option value="">選択してください</option>
+            <option value="confirmed">加工・公開・観客による共有の利用条件を確認済み</option>
+            <option value="checking">確認中・未確認</option>
+          </select></label>
+        </div>
+        <details class="preflight" id="preflight" hidden>
+          <summary>手元の映像を確認する（任意）</summary>
+          <fieldset id="preflight-inputs" disabled>
+            <label>カメラ別の動画ファイル<input name="sourceFiles" type="file" accept="video/*,.mp4,.mov,.webm" multiple aria-describedby="preflight-help"></label>
+            <button class="clear" id="clear-media" type="button" hidden>選んだ映像を外す</button>
+            <p class="muted" id="preflight-help">最大8本。動画の長さと画面サイズを端末内で確認します。動画とファイル名は相談メモに含めません。</p>
+            <p class="muted">開始秒は各ファイルの先頭から数えます。</p>
+            <h4 id="first-window" hidden>候補1</h4>
+            <div class="row window-fields">
+              <label>開始秒<input name="sourceStart" type="number" min="0" max="86390" step="0.1" value="0" inputmode="decimal" required disabled></label>
+              <label>区間の長さ<select name="sourceLength" disabled><option value="6">6秒</option><option value="7">7秒</option><option value="8">8秒</option><option value="9">9秒</option><option value="10">10秒</option></select></label>
+            </div>
+            <p id="preflight-status" role="status" hidden></p>
+            <div id="more-windows"></div>
+            <button class="clear" type="button" id="add-window" hidden>候補区間を追加</button>
+            <ul id="preflight-sources" hidden></ul>
+            <p class="muted">各動画に指定の秒数があるかを確認します。カメラ間の同期、画角、利用範囲は、素材を確認して判断します。</p>
+          </fieldset>
+        </details>
+        <div class="row">
+          <label>希望のハイライト本数<select name="clipCount"><option>1</option><option>2</option><option selected>3</option></select></label>
+        </div>
+        <button id="check" type="submit" disabled>事前確認の結果を見る</button>
+        <p class="muted">入力内容はこのページで処理します。相談メモは端末に保存できます。</p>
+        <p class="muted" id="organizer-measurement-note" hidden>案内の表示と、事前確認・相談の操作を件数で集計します。</p>
+      </form>
+      <noscript><p>事前確認を使うにはブラウザでJavaScriptを有効にしてください。</p></noscript>
+      <section class="result" id="result" hidden aria-labelledby="result-title">
+        <h3 id="result-title" tabindex="-1"></h3>
+        <p id="next-step"></p>
+        <p class="muted" id="handoff-help">相談文を共有するか、相談メモを見積もり担当者に渡せます。</p>
+        <div class="result-actions">
+          <button type="button" id="copy-consultation">相談文をコピー</button>
+          <a class="secondary" id="organizer-contact-link" data-event-action="organizer_contact_clicked" target="_blank" rel="noopener noreferrer" hidden>相談窓口を開く</a>
+          <button class="secondary" type="button" id="save">相談メモを保存</button>
+        </div>
+        <details class="consultation" id="consultation-details">
+          <summary>相談文を確認する</summary>
+          <textarea id="consultation" readonly aria-label="見積もりの相談文"></textarea>
+        </details>
+        <p class="muted" id="copy-status" role="status" hidden></p>
+        <p class="muted" id="save-status" role="status" hidden></p>
+      </section>
+    </section>
+  </main>
+  <template id="window-template">
+    <section class="window">
+      <h4></h4>
+      <div class="row window-fields">
+        <label>開始秒<input type="number" min="0" max="86390" step="0.1" inputmode="decimal" required></label>
+        <label>区間の長さ<select><option value="6">6秒</option><option value="7">7秒</option><option value="8">8秒</option><option value="9">9秒</option><option value="10">10秒</option></select></label>
+      </div>
+      <p role="status"></p>
+      <button class="clear" type="button">この候補を外す</button>
+    </section>
+  </template>
+  <script>
+    const field = id => document.getElementById(id);
+    const form = field('brief');
+    const sourceFiles = form.elements.namedItem('sourceFiles');
+    const sourceStart = form.elements.namedItem('sourceStart');
+    const sourceLength = form.elements.namedItem('sourceLength');
+    const sourceStatus = field('preflight-status');
+    const sourceList = field('preflight-sources');
+    const moreWindows = field('more-windows');
+    const addWindow = field('add-window');
+    const consultation = field('consultation');
+    const contactURL = document.querySelector('meta[name="rangle-organizer-contact"]')?.content;
+    if (contactURL) {
+      field('organizer-contact-link').href = contactURL;
+      field('organizer-contact-link').hidden = false;
+      field('handoff-help').textContent = '相談文をコピーし、別タブで開く相談窓口に貼り付けてください。';
+    }
+    let mediaReading = null;
+    let sourceInfo = null;
+    let brief;
+
+    function resetResult() {
+      brief = null;
+      field('result').hidden = true;
+      field('consultation-details').open = false;
+      consultation.value = '';
+    }
+
+    function consultationText(value) {
+      const captureLabels = {
+        ready: '同期・校正済みの多視点映像あり',
+        check: '多視点映像あり。同期・校正は未確認',
+        plan: '撮影の計画から相談',
+      };
+      const lines = [
+        'RANGLE イベントハイライトの見積もり相談',
+        `イベント名　${value.eventName}`,
+        ...(value.eventDate ? [`開催日　${value.eventDate}`] : []),
+        ...(value.budgetLimit!=null?['想定予算上限（税別）　'+value.budgetLimit.toLocaleString('ja-JP')+'円']:[]),
+        value.delivery==='venue'?'実施形態　会場の展示PC':'実施形態　オンライン配信',
+        `希望のハイライト　${value.clipCount}本`,
+        `撮影・素材　${captureLabels[value.capture]}`,
+        `映像の利用範囲　${value.rights === 'confirmed' ? '確認済み' : '確認中'}`,
+      ];
+      if (value.mediaCheck) {
+        const { sources, windows } = value.mediaCheck;
+        if (windows) {
+          windows.forEach((window, index) => {
+            const endMs = windowEnd(window);
+            lines.push(`候補${index + 1}　各映像の先頭から ${window.startMs / 1000}〜${endMs / 1000}秒` +
+              `（${sources.length}本のうち${matchingSources(sources, endMs)}本）`);
+          });
+        } else {
+          const {startMs, lengthSeconds} = value.mediaCheck;
+          const endMs = startMs + lengthSeconds * 1000;
+          lines.push(`候補区間　各映像の先頭から ${startMs / 1000}〜${endMs / 1000}秒`,
+            `候補区間を確認できた映像　${sources.length}本のうち${matchingSources(sources, endMs)}本`);
+        }
+      }
+      return lines.join('\n');
+    }
+
+    function videoDetails(width, height, durationMs) {
+      return width > 0 && width <= 16384 && height > 0 && height <= 16384 &&
+        durationMs > 0 && durationMs <= 86400000 ? { width, height, durationMs } : null;
+    }
+
+    function readVideoElement(file, signal) {
+      return new Promise(resolve => {
+        const video = document.createElement('video');
+        const url = URL.createObjectURL(file);
+        function finish(result) {
+          clearTimeout(timeout);
+          signal.removeEventListener('abort', cancel);
+          video.onloadedmetadata = video.onerror = null;
+          video.removeAttribute('src');
+          video.load();
+          URL.revokeObjectURL(url);
+          resolve(result);
+        }
+        const cancel = () => finish(null);
+        const timeout = setTimeout(cancel, 3500);
+        signal.addEventListener('abort', cancel, { once: true });
+        video.preload = 'metadata';
+        video.onerror = cancel;
+        video.onloadedmetadata = () => {
+          const durationMs = Math.round(video.duration * 1000);
+          finish(videoDetails(video.videoWidth, video.videoHeight, durationMs));
+        };
+        video.src = url;
+      });
+    }
+
+    // Read MP4/MOV track headers without decoding video or reading the media box.
+    function movieBox(view, offset, remaining) {
+      if (view.byteLength - offset < 8) return null;
+      const marker = view.getUint32(offset);
+      const head = marker === 1 ? 16 : 8;
+      if (view.byteLength - offset < head) return null;
+      const size = marker === 1 ? Number(view.getBigUint64(offset + 8)) : marker || remaining;
+      if (!Number.isSafeInteger(size) || size < head || size > remaining) return null;
+      return { type: view.getUint32(offset + 4), body: offset + head, end: offset + size };
+    }
+
+    function* movieChildren(view, start, end) {
+      for (let count = 0; count < 256 && start < end; count++) {
+        const box = movieBox(view, start, end - start);
+        if (!box) return;
+        yield box;
+        start = box.end;
+      }
+    }
+
+    function readMovieHeader(view) {
+      const child = (start, end, type) => {
+        for (const box of movieChildren(view, start, end)) {
+          if (box.type === type) return box;
+        }
+        return null;
+      };
+      const movie = child(0, view.byteLength, 0x6d766864); // mvhd
+      if (!movie || movie.body === movie.end) return null;
+      const movieVersion = view.getUint8(movie.body);
+      const clock = movie.body + (movieVersion === 1 ? 20 : 12);
+      if (movieVersion > 1 || clock + 4 > movie.end) return null;
+      const timescale = view.getUint32(clock);
+      if (!timescale) return null;
+      for (const track of movieChildren(view, 0, view.byteLength)) {
+        if (track.type !== 0x7472616b) continue; // trak
+        const header = child(track.body, track.end, 0x746b6864); // tkhd
+        const media = child(track.body, track.end, 0x6d646961); // mdia
+        if (!header || header.body === header.end || !media) continue;
+        const handler = child(media.body, media.end, 0x68646c72); // hdlr
+        if (!handler || handler.body + 12 > handler.end ||
+            view.getUint32(handler.body + 8) !== 0x76696465) continue; // vide
+        const version = view.getUint8(header.body);
+        const matrix = header.body + (version === 1 ? 52 : 40);
+        if (version > 1 || matrix + 44 > header.end) continue;
+        let width = view.getUint16(matrix + 36);
+        let height = view.getUint16(matrix + 40);
+        if (view.getInt32(matrix) === 0 && view.getInt32(matrix + 16) === 0 &&
+            view.getInt32(matrix + 4) !== 0 && view.getInt32(matrix + 12) !== 0) {
+          [width, height] = [height, width];
+        }
+        const ticks = version === 1 ? Number(view.getBigUint64(header.body + 28)) : view.getUint32(header.body + 20);
+        const details = videoDetails(width, height, Math.round(ticks * 1000 / timescale));
+        if (details) return details;
+      }
+      return null;
+    }
+
+    async function readMovieFile(file, signal) {
+      let offset = 0;
+      for (let count = 0; count < 96 && offset < file.size && !signal.aborted; count++) {
+        const header = new DataView(await file.slice(offset, offset + 16).arrayBuffer());
+        if (signal.aborted) return null;
+        const box = movieBox(header, 0, file.size - offset);
+        if (!box) return null;
+        if (box.type === 0x6d6f6f76) { // moov
+          if (box.end - box.body > 2 * 1024 * 1024) return null;
+          const body = await file.slice(offset + box.body, offset + box.end).arrayBuffer();
+          return signal.aborted ? null : readMovieHeader(new DataView(body));
+        }
+        offset += box.end;
+      }
+      return null;
+    }
+
+    async function reviewMedia(file, signal) {
+      const details = await readVideoElement(file, signal);
+      if (details || signal.aborted || !/\.(?:mp4|m4v|mov)$/i.test(file.name)) return details;
+      return readMovieFile(file, signal).catch(() => null);
+    }
+
+    const matchingSources = (sources, endMs) =>
+      sources.filter(source => source && source.durationMs >= endMs).length;
+    const windowEnd = window => window.startMs + window.lengthSeconds * 1000;
+
+    function showWindow(start, length, status) {
+      if (!start.validity.valid || !Number.isFinite(start.valueAsNumber)) {
+        status.textContent = '開始秒を入力してください。';
+        return null;
+      }
+      const startMs = Math.round(start.valueAsNumber * 1000);
+      const lengthSeconds = Number(length.value);
+      const endMs = startMs + lengthSeconds * 1000;
+      const matching = matchingSources(sourceInfo, endMs);
+      status.textContent = `候補区間を確認できた映像は${sourceInfo.length}本のうち${matching}本です。`;
+      return { startMs, lengthSeconds };
+    }
+
+    function renderSourceCheck() {
+      if (!sourceInfo) return null;
+      const rows = Array.from(moreWindows.children);
+      field('first-window').hidden = rows.length === 0;
+      const first = showWindow(sourceStart, sourceLength, sourceStatus);
+      const unreadable = sourceInfo.filter(source => !source).length;
+      if (sourceInfo.length === 1) sourceStatus.textContent += ' 別の角度の映像も選べます。';
+      if (first && matchingSources(sourceInfo, windowEnd(first)) + unreadable < sourceInfo.length) {
+        sourceStatus.textContent += ' 短い映像がある場合は、開始秒や長さを調整できます。';
+      }
+      if (unreadable) sourceStatus.textContent += ' 読み取れない映像は担当者にご相談ください。';
+      const windows = [first, ...rows.map((row, index) => {
+        row.querySelector('h4').textContent = `候補${index + 2}`;
+        return showWindow(row.querySelector('input'), row.querySelector('select'), row.querySelector('p'));
+      })];
+      addWindow.hidden = rows.length >= 2;
+      if (windows.includes(null)) return null;
+      return rows.length ? { sources: sourceInfo, windows } :
+        { startMs: first.startMs, lengthSeconds: first.lengthSeconds, sources: sourceInfo };
+    }
+
+    addWindow.addEventListener('click', () => {
+      if (!sourceInfo || moreWindows.children.length >= 2) return;
+      const row = field('window-template').content.firstElementChild.cloneNode(true);
+      const remove = row.querySelector('button');
+      remove.addEventListener('click', () => {
+        row.remove();
+        resetResult();
+        renderSourceCheck();
+        addWindow.focus();
+      });
+      moreWindows.append(row);
+      resetResult();
+      renderSourceCheck();
+      row.querySelector('input').focus();
+    });
+
+    function resetMedia() {
+      mediaReading?.abort();
+      mediaReading = null;
+      sourceInfo = null;
+      sourceStart.disabled = sourceLength.disabled = true;
+      moreWindows.hidden = addWindow.hidden = true;
+      field('first-window').hidden = true;
+      for (const input of moreWindows.querySelectorAll('input, select')) input.disabled = true;
+      sourceList.replaceChildren();
+      sourceList.hidden = sourceStatus.hidden = true;
+      field('clear-media').hidden = true;
+      field('check').disabled = false;
+    }
+
+    field('clear-media').addEventListener('click', () => {
+      sourceFiles.value = '';
+      resetMedia();
+      resetResult();
+      sourceFiles.focus();
+    });
+
+    sourceFiles.addEventListener('change', async () => {
+      resetResult();
+      resetMedia();
+      if (sourceFiles.files.length === 0) return;
+      sourceStatus.hidden = false;
+      if (sourceFiles.files.length > 8) {
+        sourceFiles.value = '';
+        sourceStatus.textContent = '一度に選べる動画は8本までです。';
+        return;
+      }
+      const files = Array.from(sourceFiles.files);
+      field('clear-media').hidden = false;
+      const reading = new AbortController();
+      mediaReading = reading;
+      sourceStatus.textContent = '動画の長さと画面サイズを確認しています。';
+      field('check').disabled = true;
+      const sources = [];
+      for (const file of files) {
+        sources.push(await reviewMedia(file, reading.signal));
+        if (reading.signal.aborted) return;
+      }
+      mediaReading = null;
+      sourceInfo = sources;
+      sourceStart.disabled = sourceLength.disabled = false;
+      moreWindows.hidden = false;
+      for (const input of moreWindows.querySelectorAll('input, select')) input.disabled = false;
+      for (const [index, source] of sources.entries()) {
+        const row = document.createElement('li');
+        row.textContent = `素材 ${index + 1}　${source ? `${source.width}×${source.height}・${source.durationMs / 1000}秒` : 'このブラウザでは確認できませんでした'}`;
+        sourceList.append(row);
+      }
+      sourceList.hidden = false;
+      renderSourceCheck();
+      field('check').disabled = false;
+    });
+
+    field('check').disabled = false;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (mediaReading) return;
+      const input = new FormData(form);
+      const eventName = input.get('eventName').trim();
+      const eventDate = input.get('eventDate');
+      if (!eventName || (eventDate && !/^\d{4}-\d{2}-\d{2}$/.test(eventDate))) {
+        const invalid = form.elements.namedItem(!eventName ? 'eventName' : 'eventDate');
+        invalid.setCustomValidity(!eventName ? 'イベント名を入力してください。' : '開催日は西暦4桁で入力してください。');
+        invalid.reportValidity();
+        return;
+      }
+      const capture = input.get('capture');
+      const rights = input.get('rights');
+      const mediaCheck = capture === 'plan' ? null : renderSourceCheck();
+      if (sourceInfo && !mediaCheck) {
+        field('preflight').open = true;
+        sourceStart.focus();
+        return;
+      }
+      brief = { type: 'rangle-pilot-brief', version: mediaCheck?.windows ? 3 : mediaCheck ? 2 : 1,
+        eventName, eventDate, capture, rights, clipCount: Number(input.get('clipCount')) };
+      if (mediaCheck) brief.mediaCheck = mediaCheck;
+      brief.delivery=input.get('delivery');
+      if(input.get('budgetLimit')!=='')brief.budgetLimit=Number(input.get('budgetLimit'));
+      const confirmations = [];
+      if (capture === 'plan') confirmations.push('撮影場所とカメラ配置を確認し、撮影費を別に見積もります。');
+      if (capture === 'check') confirmations.push('同じ瞬間のカメラ別映像と、同期・校正に使える情報を確認します。');
+      if (rights === 'checking') confirmations.push('映像を加工し、イベントページで公開して観客が共有できる範囲を確認してください。');
+      if (mediaCheck && (mediaCheck.sources.length < 2 || (mediaCheck.windows ?? [mediaCheck]).some(window =>
+        matchingSources(mediaCheck.sources, windowEnd(window)) < mediaCheck.sources.length))) {
+        confirmations.push('候補区間を確認できる素材をそろえてください。読み取れなかった映像は担当者にご相談ください。');
+      }
+      field('result-title').textContent = confirmations.length ? '見積もり前に確認することがあります' : '素材を確認して見積もりへ';
+      field('next-step').textContent = confirmations.join(' ') || 'RANGLEが素材の同期・校正と再現できる画角を確認します。素材を確認したうえで、制作・配信費をご案内します。';
+      consultation.value = consultationText(brief);
+      field('result').hidden = false;
+      field('copy-status').hidden = true;
+      field('save-status').hidden = true;
+      field('result-title').focus();
+      document.dispatchEvent(new Event('rangle-organizer-checked'));
+    });
+    form.addEventListener('invalid', event => {
+      if (field('preflight').contains(event.target)) field('preflight').open = true;
+    }, true);
+    field('copy-consultation').addEventListener('click', async () => {
+      const current = brief;
+      if (!current) return;
+      const status = field('copy-status');
+      try {
+        await navigator.clipboard.writeText(consultation.value);
+        if (brief !== current) return;
+        status.textContent = '相談文をコピーしました。';
+      } catch {
+        if (brief !== current) return;
+        field('consultation-details').open = true;
+        consultation.focus();
+        consultation.select();
+        status.textContent = '選択した相談文をコピーしてください。';
+      }
+      status.hidden = false;
+    });
+    form.addEventListener('input', event => {
+      event.target.setCustomValidity('');
+      resetResult();
+      if (event.target.name === 'capture') {
+        const visible = ['ready', 'check'].includes(event.target.value);
+        field('preflight').hidden = field('preflight-inputs').disabled = !visible;
+        if (!visible) {
+          sourceFiles.value = '';
+          resetMedia();
+        }
+      }
+      if (event.target === sourceStart || event.target === sourceLength || moreWindows.contains(event.target)) renderSourceCheck();
+    });
+    function savedBrief(value){
+      const {budgetLimit,delivery,...project}=value;
+      return {type:'rangle-pilot-brief',version:5,project,delivery,budgetLimit:budgetLimit??null};
+    }
+    field('save').addEventListener('click', () => {
+      if (!brief) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(savedBrief(brief), null, 2) + '\n'], { type: 'application/json' }));
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'RANGLE-pilot-brief.json' });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      field('save-status').hidden = false;
+      field('save-status').textContent = '相談メモのダウンロードを開始しました。';
+      document.dispatchEvent(new Event('rangle-organizer-download-started'));
+    });
+  </script>
+</body>
+</html>

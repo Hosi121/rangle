@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"path"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Hosi121/rangle/internal/replayview"
 	"github.com/Hosi121/rangle/internal/sports"
 	"github.com/Hosi121/rangle/internal/stream"
 )
@@ -21,14 +23,18 @@ import (
 const maxCatalogBytes = 16 << 20
 
 type clip struct {
-	Context     *sports.Context `json:"context,omitempty"`
-	Title       string          `json:"title"`
-	Sport       string          `json:"sport"`
-	Description string          `json:"description"`
-	Tags        []string        `json:"tags,omitempty"`
-	PreviewURL  string          `json:"preview_url,omitempty"`
-	SceneURL    string          `json:"scene_url,omitempty"`
-	Manifest    stream.Manifest `json:"manifest"`
+	Context            *sports.Context `json:"context,omitempty"`
+	Title              string          `json:"title"`
+	Sport              string          `json:"sport"`
+	Description        string          `json:"description"`
+	Tags               []string        `json:"tags,omitempty"`
+	PreviewURL         string          `json:"preview_url,omitempty"`
+	PreviewFrameRate   float64         `json:"preview_frame_rate,omitempty"`
+	ReplayFocusSubject string          `json:"replay_focus_subject,omitempty"`
+	ReplayViewRevision string          `json:"replay_view_revision,omitempty"`
+	FeaturedReplay     *FeaturedReplay `json:"featured_replay,omitempty"`
+	SceneURL           string          `json:"scene_url,omitempty"`
+	Manifest           stream.Manifest `json:"manifest"`
 }
 
 // Catalog is a validated startup snapshot. Input order is the public feed order.
@@ -100,6 +106,21 @@ func Load(source io.Reader) (*Catalog, error) {
 				return nil, fmt.Errorf("clip %q has an invalid media URL", id)
 			}
 		}
+		if subject := entry.ReplayFocusSubject; strings.TrimSpace(subject) != subject || utf8.RuneCountInString(subject) > 16 || strings.ContainsFunc(subject, unicode.IsControl) {
+			return nil, fmt.Errorf("clip %q has an invalid replay focus subject", id)
+		}
+		if entry.PreviewFrameRate != 0 &&
+			(entry.PreviewURL == "" || entry.PreviewFrameRate < 1 || entry.PreviewFrameRate > 240) {
+			return nil, fmt.Errorf("clip %q has an invalid preview frame rate", id)
+		}
+		if entry.ReplayViewRevision != "" && (!stream.ValidID(entry.ReplayViewRevision) ||
+			entry.PreviewURL == "" || entry.SceneURL == "" ||
+			(entry.Manifest.Codec != "rangle-temporal-rgs1" && entry.Manifest.Codec != "rangle-temporal-rgs1-segments-v1")) {
+			return nil, fmt.Errorf("clip %q has an invalid replay view revision", id)
+		}
+		if feature := entry.FeaturedReplay; feature != nil && !entry.validFeaturedReplay(feature) {
+			return nil, fmt.Errorf("clip %q has an invalid featured replay", id)
+		}
 	}
 	contexts := make([]*sports.Context, len(document.Clips))
 	for i, c := range document.Clips {
@@ -118,9 +139,74 @@ func Load(source io.Reader) (*Catalog, error) {
 	return &Catalog{clips: document.Clips, byID: byID, snapshot: hex.EncodeToString(sum[:]), sourceSHA256: hex.EncodeToString(sourceSum[:])}, nil
 }
 
+func (e clip) validFeaturedReplay(feature *FeaturedReplay) bool {
+	prefix := "/assets/" + e.Manifest.ClipID + "/" + e.Manifest.Revision + "/full/"
+	preview, scene := featuredAssetURL(e.PreviewURL, prefix+"preview.webm"), featuredAssetURL(e.SceneURL, prefix+"scene.json")
+	if feature.PositionMS == nil || *feature.PositionMS < 0 || *feature.PositionMS > 86_400_000 ||
+		(feature.Camera != nil && !replayview.ValidCamera(feature.Camera)) ||
+		preview == nil || scene == nil || preview.Scheme != scene.Scheme || preview.Host != scene.Host ||
+		e.PreviewFrameRate < 1 || strings.TrimSpace(feature.Label) != feature.Label ||
+		feature.Label == "" || utf8.RuneCountInString(feature.Label) > 32 || strings.ContainsFunc(feature.Label, unicode.IsControl) {
+		return false
+	}
+	segments := e.Manifest.Representations[0].Segments
+	last := segments[len(segments)-1]
+	end := last.StartSeconds + last.DurationSeconds
+	switch e.Manifest.Codec {
+	case "rangle-temporal-rgs1-segments-v1":
+		end -= 1 / e.PreviewFrameRate
+	case "rangle-temporal-rgs1":
+		if len(segments) != 1 {
+			return false
+		}
+	default:
+		return false
+	}
+	position := float64(*feature.PositionMS) / 1000
+	closestFrame := math.Round(position * e.PreviewFrameRate)
+	return closestFrame/e.PreviewFrameRate <= end+1e-6 &&
+		math.Round(closestFrame/e.PreviewFrameRate*1000) == float64(*feature.PositionMS)
+}
+
+func featuredAssetURL(value, expected string) *url.URL {
+	u, err := url.Parse(value)
+	if err != nil || u.EscapedPath() != expected || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return nil
+	}
+	return u
+}
+
 // SourceSHA256 identifies the original JSON bytes, including whitespace. It is
 // independent of the canonical catalog/origin/filter hashes used by cursors.
 func (c *Catalog) SourceSHA256() string { return c.sourceSHA256 }
+
+// WithoutClips removes entries from the served snapshot while retaining the
+// identity of the source catalog. Cursors from before a withdrawal are stale.
+func (c *Catalog) WithoutClips(ids map[string]bool) *Catalog {
+	if len(ids) == 0 {
+		return c
+	}
+	digest := sha256.New()
+	digest.Write([]byte(c.snapshot))
+	filtered := &Catalog{
+		clips: make([]clip, 0, len(c.clips)), byID: make(map[string]int, len(c.byID)),
+		sourceSHA256: c.sourceSHA256,
+	}
+	for _, entry := range c.clips {
+		id := entry.Manifest.ClipID
+		if ids[id] {
+			digest.Write([]byte("\n" + id))
+			continue
+		}
+		filtered.byID[id] = len(filtered.clips)
+		filtered.clips = append(filtered.clips, entry)
+	}
+	if len(filtered.clips) == len(c.clips) {
+		return c
+	}
+	filtered.snapshot = hex.EncodeToString(digest.Sum(nil))
+	return filtered
+}
 
 func validTag(value string) bool {
 	if value == "" || !utf8.ValidString(value) || utf8.RuneCountInString(value) > 32 {
@@ -176,12 +262,22 @@ func validMediaURL(value string) bool {
 		!strings.Contains(u.Path, "\\")
 }
 
-// Metadata returns catalog-owned labels without fetching assets or resolving URLs.
+// Metadata returns a copy of a clip's catalog metadata without fetching assets or resolving URLs.
 func (c *Catalog) Metadata(id string) (PublicClip, bool) {
 	i, ok := c.byID[id]
 	if !ok {
 		return PublicClip{}, false
 	}
 	entry := c.clips[i]
-	return PublicClip{ID: id, Title: entry.Title, Sport: entry.Sport}, true
+	featured, camera := entry.FeaturedReplay.publicFields()
+	return PublicClip{
+		ID: id, Revision: entry.Manifest.Revision, Title: entry.Title,
+		Sport: entry.Sport, PreviewURL: entry.PreviewURL, SceneURL: entry.SceneURL,
+		PreviewFrameRate:     entry.PreviewFrameRate,
+		ReplayFocusSubject:   entry.ReplayFocusSubject,
+		ReplayViewRevision:   entry.ReplayViewRevision,
+		FeaturedReplay:       featured,
+		FeaturedReplayCamera: camera,
+		Context:              entry.Context.Clone(),
+	}, true
 }

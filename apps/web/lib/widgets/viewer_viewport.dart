@@ -17,7 +17,7 @@ class ViewerViewport extends StatelessWidget {
         final height = constraints.maxHeight - padding.vertical;
         final desktop = constraints.maxWidth >= 700 && height >= 600;
         final width = desktop
-            ? math.min(520.0, height * 9 / 16)
+            ? math.min(1200.0, constraints.maxWidth - 48)
             : constraints.maxWidth;
         return Center(
           child: SizedBox(

@@ -1,0 +1,36 @@
+#rangle-share-arrival {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  margin: 0;
+  padding: 16px;
+  background: #101010;
+  color: #f0f2ed;
+  font: 16px/1.45 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+#rangle-share-arrival[hidden] { display: none; }
+
+#rangle-share-arrival img {
+  display: block;
+  width: min(100%, 680px);
+  max-height: 60vh;
+  aspect-ratio: 40 / 21;
+  object-fit: contain;
+  background: #050505;
+}
+
+.share-arrival-caption { width: min(100%, 680px); }
+.share-arrival-caption h1 {
+  margin: 4px 0 14px;
+  font-size: clamp(1.0625rem, 5vw, 1.25rem);
+  overflow-wrap: anywhere;
+}
+.share-arrival-caption p { margin: 0; font-size: 13px; color: #c7c0ba; }
+.share-arrival-caption span { color: #ff995e; margin-inline-start: 8px; }

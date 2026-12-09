@@ -80,6 +80,10 @@ class _SearchDialogState extends State<_SearchDialog> {
     ),
     actions: [
       TextButton(
+        onPressed: () => Navigator.pop(context, ''),
+        child: const Text('すべて見る'),
+      ),
+      TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('キャンセル'),
       ),

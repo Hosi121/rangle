@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rangle_web/data/clip_repository.dart';
 import 'package:rangle_web/main.dart';
 import 'package:rangle_web/viewer/viewer_adapter.dart';
-import 'package:rangle_web/widgets/brand_art.dart';
 import 'package:rangle_web/widgets/immersive_effect.dart';
 
 import 'support/fake_viewer.dart';
@@ -79,35 +78,20 @@ void main() {
       final gesture = await tester.startGesture(
         tester.getCenter(find.byKey(const Key('immersive-hold-area'))),
       );
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 1000));
-      await capture('charge');
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
-      expect(tester.widget<FlameMark>(find.byType(FlameMark)).eye, 0);
+      expect(find.text('別の角度を読み込み中'), findsOneWidget);
+      await capture('loading');
       scene.becomeReady();
       await tester.pump();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final mark = tester.widget<FlameMark>(find.byType(FlameMark));
-      expect(mark.eye, greaterThan(0));
-      expect(mark.orbit, greaterThan(0));
-      await tester.pump(const Duration(milliseconds: 500));
-      await capture('awakened');
       await tester.pumpAndSettle();
       expect(find.text('動画に戻る'), findsOneWidget);
-      final sceneScale = tester.widget<Transform>(
-        find
-            .ancestor(
-              of: find.byKey(const Key('entry-scene-content')),
-              matching: find.byType(Transform),
-            )
-            .first,
-      );
-      expect(sceneScale.transform.entry(0, 0), 1.75);
+      expect(find.text('押したまま動かす'), findsOneWidget);
       await gesture.up();
       await tester.pump();
       expect(find.text('動画に戻る'), findsOneWidget);
+      expect(find.text('ドラッグで角度を変える'), findsOneWidget);
       await capture('freeview');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

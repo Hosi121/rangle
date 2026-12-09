@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/api_clip_repository.dart';
 import '../data/clip_repository.dart';
+import '../sharing/share_clip.dart';
 
 class AccountUser {
   const AccountUser(this.id, this.name) : isAdmin = false;
@@ -37,8 +38,32 @@ class ClipComment {
     : id = data['id'] as String,
       author = AccountUser.fromJson(data['author'] as Map<String, dynamic>),
       text = data['text'] as String,
+      replyTo = data['reply_to'] as String?,
+      replayTime = data['replay_time'] as String?,
+      replayView = data['replay_view'] as String?,
       createdAt = DateTime.parse(data['created_at'] as String);
   final String id, text;
+  final String? replayTime, replayView, replyTo;
+
+  Uri? discoveryLink(String clipId) {
+    if (replayTime == null) return null;
+    final replay = Uri(
+      path: '/demo/',
+      queryParameters: {'clip': clipId, 't': replayTime!, 'view': ?replayView},
+    );
+    final position = parseSharedPosition(replay);
+    if (position == null) return null;
+    final link = clipLink(
+      Uri.base,
+      clipId,
+      position: position,
+      view: parseSharedReplayView(replay),
+      fromShare: true,
+      discovery: text,
+    );
+    return link.replace(queryParameters: {...link.queryParameters, 'post': id});
+  }
+
   final AccountUser author;
   final DateTime createdAt;
 }
@@ -76,6 +101,7 @@ class CommunityFailure implements Exception {
     'invalid_account' => 'ユーザーIDとパスワードの入力条件を確認してください。',
     'not_authenticated' => 'ログインしてから、もう一度お試しください。',
     'rate_limited' => '少し時間をおいてから、もう一度お試しください。',
+    'discovery_parent_missing' => '返信先の発見は現在表示できません。通常の投稿に切り替えられます。',
     'invalid_comment' => 'コメントは1〜500文字で入力してください。',
     'forbidden' => 'この操作はできません。',
     'service_unavailable' => '現在この機能を利用できません。',
@@ -186,10 +212,19 @@ class CommunityApi {
     );
   }
 
-  Future<CommentPage> comments(String clip, {String cursor = ''}) async {
+  Future<CommentPage> comments(
+    String clip, {
+    String cursor = '',
+    bool discoveriesOnly = false,
+  }) async {
     final url = Uri(
       path: 'clips/$clip/comments',
-      queryParameters: cursor.isEmpty ? null : {'cursor': cursor},
+      queryParameters: cursor.isEmpty && !discoveriesOnly
+          ? null
+          : {
+              if (cursor.isNotEmpty) 'cursor': cursor,
+              if (discoveriesOnly) 'kind': 'discovery',
+            },
     );
     final data = await request('GET', url.toString());
     return CommentPage(
@@ -203,13 +238,30 @@ class CommunityApi {
   Future<ClipComment> comment(
     String clip,
     String text,
-    String requestId,
-  ) async => ClipComment.fromJson(
+    String requestId, {
+    String? replyTo,
+    String? replayTime,
+    String? replayView,
+  }) async => ClipComment.fromJson(
     await request('POST', 'clips/${Uri.encodeComponent(clip)}/comments', {
       'text': text,
+      'reply_to': ?replyTo,
+      'replay_time': ?replayTime,
+      'replay_view': ?replayView,
       'request_id': requestId,
     }),
   );
+
+  Future<ClipComment> discovery(
+    String clip,
+    String id,
+  ) async => ClipComment.fromJson(
+    await request(
+      'GET',
+      'clips/${Uri.encodeComponent(clip)}/comments/${Uri.encodeComponent(id)}',
+    ),
+  );
+
   Future<void> deleteComment(String clip, String id) async {
     await request(
       'DELETE',

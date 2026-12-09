@@ -137,7 +137,10 @@ Future<void> _pumpFreeView(
       ),
       viewerFactory: (_) => FakeViewer(),
       sceneFactory: (_) => scene,
-      shareAction: share ?? (_) async => ShareResult.cancelled,
+      shareAction:
+          share ??
+          (_, {position, view, eventChannel, discovery}) async =>
+              ShareResult.cancelled,
     ),
   );
   await tester.pumpAndSettle();
@@ -179,7 +182,7 @@ void main() {
           tester,
           scene,
           size,
-          share: (_) async {
+          share: (_, {position, view, eventChannel, discovery}) async {
             shared++;
             return ShareResult.shared;
           },
@@ -288,14 +291,8 @@ void main() {
   ) async {
     final scene = _Scene();
     await _pumpFreeView(tester, scene, const Size(390, 844));
-    for (final tooltip in ['コメント', 'ログイン', '検索']) {
-      if (tooltip == 'コメント') {
-        await tester.tap(find.byTooltip('概要'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('コメントを見る'));
-      } else {
-        await tester.tap(find.byTooltip(tooltip));
-      }
+    for (final tooltip in ['みんなの発見', 'ログイン', '検索']) {
+      await tester.tap(find.byTooltip(tooltip));
       await tester.pumpAndSettle();
       _expectModalProtected(tester);
       if (tooltip == '検索') {

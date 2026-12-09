@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { SplatBuffer } from '@mkkellogg/gaussian-splats-3d';
+import { SplatBuffer, SplatParser } from '@mkkellogg/gaussian-splats-3d';
 import { prepareTemporal } from '../src/temporal-format.js';
 import { opacityByte, TemporalSorter } from '../src/temporal-sort.js';
 import { PlaybackClock } from '../src/playback-clock.js';
@@ -35,6 +35,22 @@ test('canonical IDs survive preparation even when their opacity at t=0 is zero',
   assert.equal(opacityByte(model.motion[26], 1, model.motion[24], model.motion[25]), 128);
 });
 
+test('direct temporal writes match the pinned SDK parser including zero rotation and alpha', () => {
+  const input = new Uint8Array(fixture());
+  const raw = new Uint8Array(3 * 32);
+  for (const [index, rotation] of [[0, 128, 255, 7], [128, 128, 128, 128], [0, 0, 0, 0]].entries()) {
+    const start = 32 + index * 56;
+    input[start + 27] = index;
+    input.set(rotation, start + 28);
+    raw.set(input.subarray(start, start + 32), index * 32);
+    raw[index * 32 + 27] = 255;
+  }
+  const expected = SplatBuffer.preallocateUncompressed(3, 0);
+  SplatParser.parseToUncompressedSplatBufferSection(0, 2, raw.buffer, 0,
+    expected.splatBuffer.bufferData, expected.splatBufferDataOffsetBytes);
+  assert.deepEqual(new Uint8Array(prepareTemporal(input.buffer).buffer), new Uint8Array(expected.splatBuffer.bufferData));
+});
+
 test('model size, timeline and finite primitive checks happen before use', () => {
   for (const mutate of [
     b => new DataView(b).setUint32(8, 1000000, true),
@@ -63,6 +79,67 @@ test('depth order follows moving centres and primitives can appear after frame z
   assert.deepEqual(Array.from(result.indexes.slice(0, result.active)), [0, 1]);
   assert.equal(opacityByte(Math.fround(.5 / 255), 0, 0, 1), 0);
   assert.equal(opacityByte(Math.fround(1.5 / 255), 0, 0, 1), 2);
+});
+
+test('opacity bounds keep exactly the primitives whose quantized opacity is nonzero', () => {
+  const peaks = [0, .5 / 255, .500001 / 255, 1 / 64 - 1e-8, 1 / 64, .2, 1];
+  const ratios = [-12, -4.000001, -4, -3.999999, -2.000001, -2, -1.999999, 0,
+    1.999999, 2, 2.000001, 3.999999, 4, 4.000001, 12];
+  const motion = new Float32Array(peaks.length * ratios.length * 9);
+  let index = 0;
+  for (const peak of peaks) {
+    for (const ratio of ratios) motion.set([0, 0, 0, 0, 0, 0, -ratio, 1, peak], index++ * 9);
+  }
+  const sorter = new TemporalSorter(motion);
+  const view = new Float32Array(16);
+  for (const time of [0, 0, 0, .1, 1.75, -1.75, 0]) {
+    const expected = [];
+    for (let i = 0; i < index; i++) {
+      const offset = i * 9;
+      if (opacityByte(motion[offset + 8], Math.fround(time), motion[offset + 6], motion[offset + 7]) >= 1) {
+        expected.push(i);
+      }
+    }
+    const sorted = sorter.sort(time, view);
+    assert.deepEqual([...sorted.indexes.subarray(0, sorted.active)], expected);
+  }
+});
+
+test('rotating a paused sample matches a fresh sort before and after seeking', () => {
+  const { motion } = prepareTemporal(fixture());
+  const sorter = new TemporalSorter(motion);
+  for (const time of [.4, .2, .4]) {
+    for (const angle of [0, .5, -1, .7]) {
+      const view = new Float32Array(16);
+      view[2] = Math.sin(angle);
+      view[10] = Math.cos(angle);
+      const cached = sorter.sort(time, view);
+      const fresh = new TemporalSorter(motion).sort(time, view);
+      assert.equal(cached.active, fresh.active);
+      assert.deepEqual(cached.indexes.slice(0, cached.active), fresh.indexes.slice(0, fresh.active));
+    }
+  }
+});
+
+test('identical depth digits skip scattering without losing stable source order', () => {
+  const sorter = new TemporalSorter(new Float32Array([
+    0, 0, 3, 0, 0, 0, .5, 1, 1,
+    0, 0, -2, 0, 0, 0, .5, 1, 1,
+    0, 0, 3, 0, 0, 0, .5, 1, 1,
+    0, 0, -2, 0, 0, 0, .5, 1, 1,
+  ]));
+  const output = new Uint32Array(4);
+  const view = new Float32Array(16);
+  view[10] = 1;
+  assert.equal(sorter.sort(.5, view, output).indexes, output);
+  assert.deepEqual([...output], [1, 3, 0, 2]);
+  view[10] = 0;
+  assert.equal(sorter.sort(.5, view, output).active, 4);
+  assert.deepEqual([...output], [0, 1, 2, 3]);
+  view[10] = -1;
+  assert.equal(sorter.sort(.5, view, output).active, 4);
+  assert.deepEqual([...output], [0, 2, 1, 3]);
+  assert.equal(sorter.sort(20, view, output).active, 0);
 });
 
 test('playback loops at source cadence, seeks precisely, and excludes hidden time', () => {

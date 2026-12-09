@@ -8,11 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Hosi121/rangle/internal/replayview"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -98,6 +101,7 @@ func NewHandler(cfg Config) *Handler {
 	mux.HandleFunc("GET /api/v1/clips/{clip}/comments", h.limitPublicRead(h.comments))
 	mux.HandleFunc("POST /api/v1/clips/{clip}/comments", h.comment)
 	mux.HandleFunc("DELETE /api/v1/clips/{clip}/comments/{comment}", h.deleteComment)
+	mux.HandleFunc("GET /api/v1/clips/{clip}/comments/{comment}", h.limitPublicRead(h.discovery))
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.fail(w, r, 403, "cross_origin_request") }))
 	h.routes = protection.Handler(mux)
@@ -444,6 +448,24 @@ func (h *Handler) like(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
+var commentViewRevision = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+func validCommentMoment(t, view string) bool {
+	if t == "" {
+		return view == ""
+	}
+	ms, err := strconv.Atoi(t)
+	if err != nil || ms < 0 || ms > 86400000 || strconv.Itoa(ms) != t {
+		return false
+	}
+	if view == "" {
+		return true
+	}
+	rev, camera, ok := strings.Cut(view, ".")
+	return ok && commentViewRevision.MatchString(rev) && replayview.ValidEncodedCamera(camera)
+}
+
 func (h *Handler) comment(w http.ResponseWriter, r *http.Request) {
 	clip := h.clip(w, r)
 	if clip == "" {
@@ -454,14 +476,17 @@ func (h *Handler) comment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Text      string `json:"text"`
-		RequestID string `json:"request_id"`
+		Text       string `json:"text"`
+		ReplyTo    string `json:"reply_to"`
+		ReplayTime string `json:"replay_time"`
+		ReplayView string `json:"replay_view"`
+		RequestID  string `json:"request_id"`
 	}
 	if !h.decode(w, r, &input) {
 		return
 	}
 	text := strings.TrimSpace(input.Text)
-	if text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 500 || !validHexID(input.RequestID) {
+	if (input.ReplyTo != "" && (!validHexID(input.ReplyTo) || input.ReplayTime == "")) || !validCommentMoment(input.ReplayTime, input.ReplayView) || text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 500 || !validHexID(input.RequestID) {
 		h.fail(w, r, 400, "invalid_comment")
 		return
 	}
@@ -472,8 +497,12 @@ func (h *Handler) comment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sum := sha256.Sum256([]byte(user.ID + "\n" + input.RequestID))
-	c := Comment{ID: hex.EncodeToString(sum[:16]), Author: *user, Text: text, CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
+	c := Comment{ID: hex.EncodeToString(sum[:16]), Author: *user, Text: text, ReplyTo: input.ReplyTo, ReplayTime: input.ReplayTime, ReplayView: input.ReplayView, CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	c, err := h.cfg.Store.AddComment(r.Context(), clip, c)
+	if errors.Is(err, ErrNotFound) {
+		h.fail(w, r, 404, "discovery_parent_missing")
+		return
+	}
 	if errors.Is(err, ErrConflict) {
 		h.fail(w, r, 409, "request_conflict")
 		return
@@ -499,6 +528,10 @@ func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
 	q, err := urlQuery(r)
 	if err != nil {
 		h.fail(w, r, 400, "invalid_cursor")
+		return
+	}
+	if r.URL.Query().Get("kind") == "discovery" {
+		h.discoveries(w, r, clip, q)
 		return
 	}
 	var after *CommentCursor
@@ -528,17 +561,69 @@ func (h *Handler) comments(w http.ResponseWriter, r *http.Request) {
 	}
 	h.write(w, r, 200, map[string]any{"comments": rows, "next_cursor": cursor})
 }
+func (h *Handler) discoveries(w http.ResponseWriter, r *http.Request, clip, token string) {
+	var after *DiscoveryCursor
+	if token != "" {
+		data, err := base64.RawURLEncoding.DecodeString(token)
+		var c DiscoveryCursor
+		if err != nil || json.Unmarshal(data, &c) != nil || c.Clip != clip || !validHexID(c.ID) || c.Time == "" || !validCommentMoment(c.Time, "") {
+			h.fail(w, r, 400, "invalid_cursor")
+			return
+		}
+		after = &c
+	}
+	rows, err := h.cfg.Store.Discoveries(r.Context(), clip, after, 21)
+	if err != nil {
+		h.unavailable(w, r, "discoveries", err)
+		return
+	}
+	next := ""
+	if len(rows) > 20 {
+		rows = rows[:20]
+		last := rows[19]
+		data, _ := json.Marshal(DiscoveryCursor{clip, last.ID, last.ReplayTime})
+		next = base64.RawURLEncoding.EncodeToString(data)
+	}
+	if rows == nil {
+		rows = []Comment{}
+	}
+	h.write(w, r, 200, map[string]any{"comments": rows, "next_cursor": next})
+}
 func urlQuery(r *http.Request) (string, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return "", err
 	}
 	for key, values := range q {
+		if key == "kind" && len(values) == 1 && values[0] == "discovery" {
+			continue
+		}
 		if key != "cursor" || len(values) != 1 || len(values[0]) > 256 {
 			return "", errors.New("invalid cursor")
 		}
 	}
 	return q.Get("cursor"), nil
+}
+func (h *Handler) discovery(w http.ResponseWriter, r *http.Request) {
+	clip := h.clip(w, r)
+	if clip == "" {
+		return
+	}
+	id := r.PathValue("comment")
+	if !validHexID(id) {
+		h.fail(w, r, 404, "discovery_parent_missing")
+		return
+	}
+	row, err := h.cfg.Store.Comment(r.Context(), clip, id)
+	if errors.Is(err, ErrNotFound) || (err == nil && row.ReplayTime == "") {
+		h.fail(w, r, 404, "discovery_parent_missing")
+		return
+	}
+	if err != nil {
+		h.unavailable(w, r, "discovery", err)
+		return
+	}
+	h.write(w, r, 200, row)
 }
 func (h *Handler) deleteComment(w http.ResponseWriter, r *http.Request) {
 	clip := h.clip(w, r)

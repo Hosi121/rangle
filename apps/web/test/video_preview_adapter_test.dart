@@ -85,6 +85,33 @@ class ControlledVideoController extends VideoPlayerController {
 }
 
 void main() {
+  test('a calibrated preview seeks inside a frame and captures its exact sample timestamp', () async {
+    final controller = ControlledVideoController();
+    final adapter = VideoPreviewAdapter.withController(controller)
+      ..configurePreviewFrameRate(25);
+    final initialized = adapter.initialize();
+    controller.becomeReady();
+    await initialized;
+    const moment = Duration(milliseconds: 8200);
+    expect(
+      await adapter.restorePlayback(const PlaybackState(moment, false)),
+      isTrue,
+    );
+    expect(controller.commands.last, 'seek:8201000');
+    expect((await adapter.capturePlayback()).position, moment);
+    await adapter.seek(const Duration(milliseconds: 8217));
+    expect(controller.commands.last, 'seek:8217000');
+    expect((await adapter.capturePlayback()).position, moment);
+    await adapter.seek(const Duration(seconds: 20));
+    expect(controller.commands.last, 'seek:20000000');
+    expect(
+      (await adapter.capturePlayback()).position,
+      const Duration(milliseconds: 19960),
+    );
+    controller.released.complete();
+    adapter.dispose();
+  });
+
   testWidgets(
     'native geometry changes refresh the retained surface without a playback change',
     (tester) async {

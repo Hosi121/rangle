@@ -16,6 +16,7 @@ class PreviewViewer extends StatefulWidget {
     required this.factory,
     this.freeView = false,
     this.thumbnailSource,
+    this.previewFrameRate,
     this.visible = true,
     this.onReady,
     this.onStatusChanged,
@@ -28,6 +29,7 @@ class PreviewViewer extends StatefulWidget {
     this.interactive = true,
     this.playback,
     this.continuity = false,
+    this.startupPreviewPosition,
     this.mapping,
     this.transportIdentity,
     this.onValueChanged,
@@ -41,6 +43,7 @@ class PreviewViewer extends StatefulWidget {
   final ViewerFactory factory;
   final bool freeView;
   final Uri? thumbnailSource;
+  final double? previewFrameRate;
 
   /// Retains layout while pausing rendering and excluding hidden controls.
   /// The host paints its visible content above this surface when false.
@@ -55,6 +58,7 @@ class PreviewViewer extends StatefulWidget {
   final bool showControls, interactive;
   final PlaybackState? playback;
   final bool continuity;
+  final Duration? startupPreviewPosition;
   final PreviewSceneMapping? mapping;
   final Map<String, String>? transportIdentity;
   final ValueChanged<ViewerValue>? onValueChanged;
@@ -106,8 +110,13 @@ class _PreviewViewerState extends State<PreviewViewer>
     _updates = ViewerSelection(_adapter, (value) => value);
     _presentation = ViewerSelection(_updates, (value) => value.presentation);
     _adapter.configureTransportIdentity(widget.transportIdentity);
+    _adapter.configurePreviewFrameRate(widget.previewFrameRate);
     if (widget.continuity && widget.thumbnailSource != null) {
       _adapter.configureContinuity(widget.thumbnailSource!, widget.mapping);
+      _adapter.configureReplayStartup(
+        widget.startupPreviewPosition,
+        widget.previewFrameRate,
+      );
     }
     widget.controller?.attach(_adapter);
     _updates.addListener(_reportStatus);
@@ -219,6 +228,9 @@ class _PreviewViewerState extends State<PreviewViewer>
   @override
   void didUpdateWidget(PreviewViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.previewFrameRate != oldWidget.previewFrameRate) {
+      _adapter.configurePreviewFrameRate(widget.previewFrameRate);
+    }
     if (widget.visible != oldWidget.visible) _applyVisibility();
     if (widget.playback != null && widget.playback != oldWidget.playback) {
       unawaited(_restore(widget.playback!));
@@ -334,11 +346,17 @@ class _PreviewViewerState extends State<PreviewViewer>
       final value = _adapter.value;
       final ready = value.status == ViewerStatus.ready;
       final canPlay = ready && value.canPlay;
+      final canOrbit =
+          widget.freeView && ready && _adapter.supportsKeyboardOrbit;
       final playbackLabel = value.playing ? '一時停止' : '再生';
+      final sceneHint = [
+        if (canOrbit) '矢印キーで視点を回転',
+        if (canPlay) 'ダブルタップまたはスペースキーで再生・停止',
+      ].join('。');
       return Focus(
         key: const Key('media-playback'),
         focusNode: _playbackFocus,
-        canRequestFocus: canPlay,
+        canRequestFocus: canPlay || canOrbit,
         onKeyEvent: (_, event) {
           if (canPlay &&
               event is KeyDownEvent &&
@@ -346,6 +364,25 @@ class _PreviewViewerState extends State<PreviewViewer>
                   event.logicalKey == LogicalKeyboardKey.enter)) {
             _togglePlayback();
             return KeyEventResult.handled;
+          }
+          if (canOrbit && (event is KeyDownEvent || event is KeyRepeatEvent)) {
+            final keyboard = HardwareKeyboard.instance;
+            if (!keyboard.isAltPressed &&
+                !keyboard.isControlPressed &&
+                !keyboard.isMetaPressed &&
+                !keyboard.isShiftPressed) {
+              final direction = switch (event.logicalKey) {
+                LogicalKeyboardKey.arrowLeft => ViewerOrbitDirection.left,
+                LogicalKeyboardKey.arrowRight => ViewerOrbitDirection.right,
+                LogicalKeyboardKey.arrowUp => ViewerOrbitDirection.up,
+                LogicalKeyboardKey.arrowDown => ViewerOrbitDirection.down,
+                _ => null,
+              };
+              if (direction != null) {
+                _adapter.orbitWithKeyboard(direction);
+                return KeyEventResult.handled;
+              }
+            }
           }
           return KeyEventResult.ignored;
         },
@@ -355,10 +392,28 @@ class _PreviewViewerState extends State<PreviewViewer>
             if (widget.freeView) ...[
               Semantics(
                 label: 'ドラッグで視点を回転できる3Dシーン',
-                hint: value.canPlay ? 'ダブルタップで再生・停止。キーボードではスペースキー' : null,
+                hint: sceneHint.isEmpty ? null : sceneHint,
                 hitTestBehavior: SemanticsHitTestBehavior.transparent,
                 child: _adapter.buildView(),
               ),
+              if (canOrbit)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ListenableBuilder(
+                      listenable: _playbackFocus,
+                      builder: (context, _) => _playbackFocus.hasPrimaryFocus
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 2,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
               if (value.status == ViewerStatus.error ||
                   (!_hasReadyFrame && !ready))
                 PointerInterceptor(

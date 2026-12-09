@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/viewer_modal.dart';
+import '../widgets/event_link_stub.dart'
+    if (dart.library.js_interop) '../widgets/event_link_web.dart';
+import '../sharing/share_clip.dart';
 
 import 'account_controller.dart';
 import 'account_dialog.dart';
 import 'community_api.dart';
+import 'parent_discovery_button.dart';
 
 Future<void> showComments(
   BuildContext context,
   String clip,
-  AccountController? account,
-) async {
+  AccountController? account, {
+  bool discoveriesOnly = false,
+  ValueChanged<Uri> openReplay = openEventHighlights,
+}) async {
   if (account == null) {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('現在コメントを利用できません。')));
@@ -18,12 +24,24 @@ Future<void> showComments(
   }
   await showViewerBottomSheet<void>(
     context: context,
-    builder: (_) => _CommentsSheet(clip: clip, account: account),
+    builder: (_) => _CommentsSheet(
+      clip: clip,
+      account: account,
+      openReplay: openReplay,
+      discoveriesOnly: discoveriesOnly,
+    ),
   );
 }
 
 class _CommentsSheet extends StatefulWidget {
-  const _CommentsSheet({required this.clip, required this.account});
+  const _CommentsSheet({
+    required this.clip,
+    required this.account,
+    required this.openReplay,
+    required this.discoveriesOnly,
+  });
+  final bool discoveriesOnly;
+  final ValueChanged<Uri> openReplay;
   final String clip;
   final AccountController account;
   @override
@@ -57,14 +75,26 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       final page = await widget.account.api.comments(
         widget.clip,
         cursor: more ? _cursor : '',
+        discoveriesOnly: widget.discoveriesOnly,
       );
       if (!mounted) return;
       setState(() {
         if (!more) _comments.clear();
         final existing = _comments.map((row) => row.id).toSet();
         _comments.addAll(
-          page.comments.where((row) => !existing.contains(row.id)),
+          page.comments.where(
+            (row) =>
+                (!widget.discoveriesOnly || row.replayTime != null) &&
+                existing.add(row.id),
+          ),
         );
+        if (widget.discoveriesOnly) {
+          _comments.sort((a, b) {
+            final byTime = int.parse(a.replayTime!)
+                .compareTo(int.parse(b.replayTime!));
+            return byTime != 0 ? byTime : a.id.compareTo(b.id);
+          });
+        }
         _cursor = page.nextCursor;
       });
     } catch (e) {
@@ -125,7 +155,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'コメント',
+                    widget.discoveriesOnly ? 'みんなの発見' : 'コメント',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
@@ -160,8 +190,14 @@ class _CommentsSheetState extends State<_CommentsSheet> {
             Expanded(
               child: _loading && _comments.isEmpty
                   ? const Center(child: Text('コメントを読み込んでいます'))
-                  : _comments.isEmpty
-                  ? const Center(child: Text('最初のコメントをどうぞ'))
+                  : _comments.isEmpty && _cursor.isEmpty
+                  ? Center(
+                      child: Text(
+                        widget.discoveriesOnly
+                            ? 'この場面にはまだ発見がありません'
+                            : '最初のコメントをどうぞ',
+                      ),
+                    )
                   : ListenableBuilder(
                       listenable: widget.account,
                       builder: (context, _) => ListView.builder(
@@ -172,10 +208,20 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                               onPressed: _loading
                                   ? null
                                   : () => _load(more: true),
-                              child: Text(_loading ? '読み込んでいます' : 'コメントをもっと見る'),
+                              child: Text(
+                                _loading
+                                    ? '読み込んでいます'
+                                    : widget.discoveriesOnly
+                                    ? '発見をもっと見る'
+                                    : 'コメントをもっと見る',
+                              ),
                             );
                           }
                           final row = _comments[index];
+                          final replay = row.discoveryLink(widget.clip);
+                          final position = replay == null
+                              ? null
+                              : parseSharedPosition(replay);
                           return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             child: Row(
@@ -198,7 +244,24 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                                             .labelMedium,
                                       ),
                                       const SizedBox(height: 4),
+                                      if (row.replyTo case final parent?)
+                                        ParentDiscoveryButton(
+                                          key: ValueKey((widget.clip, parent)),
+                                          api: widget.account.api,
+                                          clip: widget.clip,
+                                          parent: parent,
+                                          openReplay: widget.openReplay,
+                                        ),
                                       Text(row.text),
+                                      if (position != null)
+                                        TextButton.icon(
+                                          icon: const Icon(Icons.play_arrow),
+                                          label: Text(
+                                            '${sharedPositionLabel(position)}の発見を見る',
+                                          ),
+                                          onPressed: () =>
+                                              widget.openReplay(replay!),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -218,45 +281,47 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                       ),
                     ),
             ),
-            const Divider(),
-            ListenableBuilder(
-              listenable: widget.account,
-              builder: (context, _) => widget.account.user == null
-                  ? FilledButton.tonal(
-                      onPressed: () =>
-                          showAccountDialog(context, widget.account),
-                      child: const Text('ログインしてコメント'),
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _input,
-                            enabled: !_sending,
-                            maxLength: 500,
-                            minLines: 1,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText: 'コメントを追加',
-                              counterText: '',
+            if (!widget.discoveriesOnly) const Divider(),
+            if (!widget.discoveriesOnly)
+              ListenableBuilder(
+                listenable: widget.account,
+                builder: (context, _) => widget.account.user == null
+                    ? FilledButton.tonal(
+                        onPressed: () =>
+                            showAccountDialog(context, widget.account),
+                        child: const Text('ログインしてコメント'),
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _input,
+                              enabled: !_sending,
+                              maxLength: 500,
+                              minLines: 1,
+                              maxLines: 3,
+                              decoration: const InputDecoration(
+                                hintText: 'コメントを追加',
+                                counterText: '',
+                              ),
+                              onChanged: (_) =>
+                                  setState(() => _requestId = null),
                             ),
-                            onChanged: (_) => setState(() => _requestId = null),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: 'コメントを投稿',
-                          onPressed: _sending || _input.text.trim().isEmpty
-                              ? null
-                              : _send,
-                          icon: Icon(
-                            _sending ? Icons.hourglass_top : Icons.send,
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            tooltip: 'コメントを投稿',
+                            onPressed: _sending || _input.text.trim().isEmpty
+                                ? null
+                                : _send,
+                            icon: Icon(
+                              _sending ? Icons.hourglass_top : Icons.send,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-            ),
+                        ],
+                      ),
+              ),
           ],
         ),
       ),

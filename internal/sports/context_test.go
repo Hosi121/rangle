@@ -60,3 +60,29 @@ func TestInvalidContextDoesNotInventDefaults(t *testing.T) {
 		t.Fatal("partial known metadata rejected")
 	}
 }
+
+func TestEventInformationURL(t *testing.T) {
+	entry := fixture(t)
+	entry.Event.InformationURL = "https://organizer.example/cup?day=1#schedule"
+	if err := entry.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Clone().Event.InformationURL; got != entry.Event.InformationURL {
+		t.Fatalf("clone lost the event information URL: %q", got)
+	}
+	if err := ValidateCollection([]*Context{entry, fixture(t)}); err == nil {
+		t.Fatal("accepted inconsistent event information")
+	}
+	for _, value := range []string{
+		"/cup", "//organizer.example/cup", "http://organizer.example/cup",
+		"javascript:alert(1)", "https:///cup", "https://:443/cup",
+		"https://username:password@organizer.example", "https://@organizer.example",
+		"https://organizer.example/cup page", "https://organizer.example/cup\n",
+		"https:\\\\organizer.example\\cup", "https://organizer.example/" + strings.Repeat("a", 2048),
+	} {
+		entry.Event.InformationURL = value
+		if entry.Validate() == nil {
+			t.Errorf("accepted invalid event information URL %q", value)
+		}
+	}
+}

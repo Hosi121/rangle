@@ -52,6 +52,35 @@ void main() {
     expect(() => SportsContext.fromJson(duplicate), throwsFormatException);
     expect(() => SportsContext.fromJson({}), throwsFormatException);
   });
+  test('event information URLs accept only absolute HTTPS with a host', () {
+    final data = fixture();
+    final event = data['event'] as Map<String, dynamic>;
+    expect(SportsContext.fromJson(data).event!.informationUrl, isNull);
+    const valid = 'https://organizer.example/cup?day=1#schedule';
+    event['information_url'] = valid;
+    expect(
+      SportsContext.fromJson(data).event!.informationUrl,
+      Uri.parse(valid),
+    );
+    for (final bad in [
+      '/cup',
+      '//organizer.example/cup',
+      'http://organizer.example/cup',
+      'javascript:alert(1)',
+      'https:///cup',
+      'https://:443/cup',
+      'https://name:password@organizer.example',
+      'https://@organizer.example',
+      'https://organizer.example/cup page',
+      'https://organizer.example/cup\n',
+      r'https:\\organizer.example\cup',
+      'https://organizer.example/${'a' * 2048}',
+      123,
+    ]) {
+      event['information_url'] = bad;
+      expect(() => SportsContext.fromJson(data), throwsFormatException);
+    }
+  });
   testWidgets('overview names initiate contextual search at mobile width', (
     tester,
   ) async {

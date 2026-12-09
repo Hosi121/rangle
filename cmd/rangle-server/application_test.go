@@ -18,12 +18,13 @@ import (
 )
 
 func TestApplicationFeedToManifestAndAsset(t *testing.T) {
-	cfg, manifest, assets := publishedFixture(t)
+	const previewURL = "/assets/demo/synthetic-v1/low/preview.webm"
+	cfg, manifest, assets := publishedFixtureWithPreview(t, previewURL)
 	// Demo UI resources and declared previews coexist with unchanged media URLs.
 	ui := t.TempDir()
 	writeFile(t, filepath.Join(ui, "landing.html"), []byte("Product entry"))
 	writeFile(t, filepath.Join(ui, "index.html"), []byte("Web app"))
-	writeFile(t, filepath.Join(ui, "quality-previews/clip.webm"), []byte("preview bytes"))
+	writeFile(t, filepath.Join(ui, strings.TrimPrefix(previewURL, "/")), []byte("preview bytes"))
 	writeFile(t, filepath.Join(ui, "quality-previews/unlisted.webm"), []byte("unlisted media"))
 	writeFile(t, filepath.Join(ui, "assets/AssetManifest.bin.json"), []byte("Flutter assets"))
 	cfg.Web = appserver.Config{UIRoot: ui}
@@ -47,7 +48,7 @@ func TestApplicationFeedToManifestAndAsset(t *testing.T) {
 	if feed.Clips[0].ManifestURL != manifest.URL() {
 		t.Fatalf("manifest URL = %q", feed.Clips[0].ManifestURL)
 	}
-	if feed.Clips[0].PreviewURL != "/quality-previews/clip.webm" {
+	if feed.Clips[0].PreviewURL != previewURL {
 		t.Fatalf("preview URL changed: %q", feed.Clips[0].PreviewURL)
 	}
 	response, body = fetch(t, server.URL+feed.Clips[0].ManifestURL, nil)
@@ -63,7 +64,7 @@ func TestApplicationFeedToManifestAndAsset(t *testing.T) {
 	if response.StatusCode != 206 || string(body) != string(assets[assetURL][1:5]) || !strings.Contains(response.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("asset: %d %q %v", response.StatusCode, body, response.Header)
 	}
-	for target, want := range map[string]string{"/": "Product entry", "/demo/": "Web app", "/quality-previews/clip.webm": "preview bytes", "/demo/assets/AssetManifest.bin.json": "Flutter assets", "/healthz": "ok\n"} {
+	for target, want := range map[string]string{"/": "Product entry", "/demo/": "Web app", feed.Clips[0].PreviewURL: "preview bytes", "/demo/assets/AssetManifest.bin.json": "Flutter assets", "/healthz": "ok\n"} {
 		response, body := fetch(t, server.URL+target, nil)
 		if response.StatusCode != 200 || string(body) != want {
 			t.Fatalf("%s: %d %q", target, response.StatusCode, body)
@@ -146,6 +147,11 @@ func TestApplicationRejectsIncompleteConfiguration(t *testing.T) {
 
 func publishedFixture(t *testing.T) (config, stream.Manifest, map[string][]byte) {
 	t.Helper()
+	return publishedFixtureWithPreview(t, "/quality-previews/clip.webm")
+}
+
+func publishedFixtureWithPreview(t *testing.T, previewURL string) (config, stream.Manifest, map[string][]byte) {
+	t.Helper()
 	manifest, assets := delivery.DemoFixture()
 	root := t.TempDir()
 	for target, data := range assets {
@@ -154,7 +160,7 @@ func publishedFixture(t *testing.T) (config, stream.Manifest, map[string][]byte)
 	writeFile(t, filepath.Join(root, "assets/demo/synthetic-v1/low/private.txt"), []byte("private"))
 	data, err := json.Marshal(map[string]any{
 		"version": 1,
-		"clips":   []any{map[string]any{"title": "Synthetic clip", "sport": "demo", "description": "Synthetic transport fixture", "preview_url": "/quality-previews/clip.webm", "manifest": manifest}},
+		"clips":   []any{map[string]any{"title": "Synthetic clip", "sport": "demo", "description": "Synthetic transport fixture", "preview_url": previewURL, "manifest": manifest}},
 	})
 	if err != nil {
 		t.Fatal(err)

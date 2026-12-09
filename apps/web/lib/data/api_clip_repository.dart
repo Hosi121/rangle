@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/clip.dart';
 import '../models/sports_context.dart';
 import '../viewer/playback_state.dart';
+import '../viewer/replay_camera.dart';
 import 'clip_repository.dart';
 
 /// Loads one bounded public feed page. Media URLs come from the API catalog.
@@ -161,25 +162,102 @@ class ApiClipRepository
                     '/assets/basketball/baseline6000-reference270/full/scene.json' ||
                 (RegExp(r'^generated-[a-f0-9]{32}$').hasMatch(id) &&
                     scene.path == '/generated/${id.substring(10)}/scene.json'));
+        final focusSubject = row['replay_focus_subject'];
+        if (focusSubject != null &&
+            (focusSubject is! String ||
+                focusSubject.isEmpty ||
+                focusSubject.trim() != focusSubject ||
+                focusSubject.runes.length > 16 ||
+                RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(focusSubject))) {
+          throw const FormatException('Invalid replay focus subject.');
+        }
+        final previewFrameRate = row['preview_frame_rate'];
+        if (previewFrameRate != null &&
+            (previewFrameRate is! num ||
+                !previewFrameRate.isFinite ||
+                previewFrameRate < 1 ||
+                previewFrameRate > 240 ||
+                !paired)) {
+          throw const FormatException('Invalid preview frame rate.');
+        }
+        final replayViewRevision = row['replay_view_revision'];
+        if (replayViewRevision != null &&
+            (replayViewRevision is! String ||
+                !RegExp(r'^[A-Za-z0-9_-]{1,64}$')
+                    .hasMatch(replayViewRevision) ||
+                !paired ||
+                manifest == null)) {
+          throw const FormatException('Invalid replay view revision.');
+        }
+        FeaturedReplay? featuredReplay;
+        final feature = row['featured_replay'];
+        final openingCamera = ReplayCamera.fromValues(
+          row['featured_replay_camera'],
+        );
+        if (row.containsKey('featured_replay_camera') &&
+            (openingCamera == null || feature == null)) {
+          throw const FormatException('Invalid featured replay camera.');
+        }
+        if (feature != null) {
+          if (!paired ||
+              manifest == null ||
+              previewFrameRate == null ||
+              feature is! Map<String, dynamic> ||
+              feature.length != 2) {
+            throw const FormatException('Invalid featured replay.');
+          }
+          final ms = feature['position_ms'], label = feature['label'];
+          if (ms is! int ||
+              ms < 0 ||
+              ms > 86400000 ||
+              label is! String ||
+              label.isEmpty ||
+              label.trim() != label ||
+              label.runes.length > 32 ||
+              RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(label)) {
+            throw const FormatException('Invalid featured replay.');
+          }
+          featuredReplay = FeaturedReplay(
+            position: Duration(milliseconds: ms),
+            label: label,
+            camera: openingCamera,
+          );
+        }
+        final sports = row['context'] == null
+            ? null
+            : row['context'] is Map<String, dynamic>
+            ? SportsContext.fromJson(row['context'] as Map<String, dynamic>)
+            : throw const FormatException('Invalid sporting context.');
+        final event = sports?.event?.entity;
+        final eventHighlights =
+            row['event_highlights'] == true && event != null && preview != null
+            ? source.resolveUri(
+                Uri(
+                  path: '/event/${event.id}',
+                  queryParameters: {'channel': 'feed', 'after': id},
+                ),
+              )
+            : null;
         final clip = Clip(
           id: id,
           title: text('title'),
           sport: text('sport'),
           description: text('description', emptyAllowed: true),
           previewUrl: preview,
+          replayFocusSubject: focusSubject as String?,
+          previewFrameRate: (previewFrameRate as num?)?.toDouble(),
           sceneUrl: scene,
           manifestUrl: manifest,
           codec: codec as String?,
           revision: revision,
+          replayViewRevision: replayViewRevision as String?,
+          featuredReplay: featuredReplay,
           playbackMapping: paired || knownLegacy
               ? const PreviewSceneMapping()
               : null,
           tags: tags(row['tags']),
-          context: row['context'] == null
-              ? null
-              : row['context'] is Map<String, dynamic>
-              ? SportsContext.fromJson(row['context'] as Map<String, dynamic>)
-              : throw const FormatException('Invalid sporting context.'),
+          context: sports,
+          eventHighlightsUrl: eventHighlights,
         );
         if (publisherId != null && clip.context?.publisher?.id != publisherId) {
           throw const FormatException('Publisher clip mismatch.');

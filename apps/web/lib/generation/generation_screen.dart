@@ -7,6 +7,7 @@ import '../community/account_dialog.dart';
 import '../community/community_api.dart';
 import '../live/live_api.dart';
 import '../publishers/publisher_controller.dart';
+import '../publishers/discovery_report.dart';
 import '../live/live_screen.dart';
 import '../viewer/viewer_adapter.dart';
 import '../widgets/viewer_modal.dart';
@@ -27,6 +28,7 @@ class GenerationScreen extends StatefulWidget {
     this.initialLiveId,
     this.managementHome = false,
     this.publisher,
+    this.reportApi,
     this.onBack,
     this.onManagePublishers,
     this.headerActions = const [],
@@ -34,6 +36,7 @@ class GenerationScreen extends StatefulWidget {
   }) : assert(account == null || publisher == null);
   final AccountController? account;
   final PublisherController? publisher;
+  final CommunityApi? reportApi;
   final VoidCallback? onBack, onManagePublishers;
   final List<Widget> headerActions;
   final GenerationApi? api;
@@ -695,6 +698,21 @@ class _GenerationScreenState extends State<GenerationScreen>
                                         : () => _open(job),
                                     child: const Text('結果を見る'),
                                   ),
+                                  if (widget.publisher != null &&
+                                      widget.reportApi != null)
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.bar_chart),
+                                      label: const Text('発見の集計'),
+                                      onPressed: () =>
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => DiscoveryReport(
+                                                api: widget.reportApi!,
+                                                clipId: 'generated-${job.id}',
+                                              ),
+                                            ),
+                                          ),
+                                    ),
                                   const SizedBox(height: 8),
                                   OutlinedButton(
                                     onPressed: _busy || _loading

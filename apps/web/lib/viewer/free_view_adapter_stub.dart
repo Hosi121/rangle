@@ -3,6 +3,17 @@ import 'package:flutter/widgets.dart';
 import 'viewer_adapter.dart';
 
 ViewerAdapter createAdapter(Uri source) => _UnsupportedAdapter();
+void Function()? prewarm(
+  Uri source,
+  String clipId,
+  String revision,
+  String codec, {
+  required Uri preview,
+  required Duration position,
+  PreviewSceneMapping? mapping,
+  bool metadataOnly = false,
+  Map<String, Object>? pausedModel,
+}) => null;
 ViewerAdapter createLiveAdapter(
   Uri source, {
   required List<String> origins,
