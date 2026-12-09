@@ -133,8 +133,9 @@ class _ClipCardState extends State<ClipCard> {
   Clip get clip => widget.clip;
   (String, String)? get _exhibitReplay {
     if (!const bool.fromEnvironment('RANGLE_EXHIBIT_PASS_PLAYER') ||
-        !widget.active)
+        !widget.active) {
       return null;
+    }
     return switch (clip.id) {
       'pass-detail' => ('パスを49視点で見る', 'pass-replay'),
       'paintunicorn-brush' => ('筆先を3台のカメラで見る', 'brush-replay'),

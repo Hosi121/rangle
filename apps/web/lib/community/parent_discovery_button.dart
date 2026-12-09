@@ -27,10 +27,12 @@ class _ParentDiscoveryButtonState extends State<ParentDiscoveryButton> {
     try {
       final parent = await widget.api.discovery(widget.clip, widget.parent);
       final link = parent.discoveryLink(widget.clip);
-      if (link == null || parent.id != widget.parent)
+      if (link == null || parent.id != widget.parent) {
         throw const CommunityFailure('discovery_parent_missing');
-      if (mounted && ModalRoute.of(context)?.isCurrent == true)
+      }
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         widget.openReplay(link);
+      }
     } catch (e) {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         final message =

@@ -178,8 +178,9 @@ String? discoveryReplyTarget(Uri uri, String clipId) {
       uri.queryParametersAll['clip']?.singleOrNull != clipId ||
       parseSharedPosition(uri) == null ||
       id == null ||
-      !RegExp(r'^[0-9a-f]{32}$').hasMatch(id))
+      !RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) {
     return null;
+  }
   return id;
 }
 
@@ -187,8 +188,9 @@ String? parseSharedDiscovery(Uri uri) {
   if (uri.path != '/demo/' ||
       uri.queryParametersAll['via']?.singleOrNull != 'share' ||
       uri.queryParametersAll['clip']?.singleOrNull == null ||
-      parseSharedPosition(uri) == null)
+      parseSharedPosition(uri) == null) {
     return null;
+  }
   final encoded = uri.queryParametersAll['note']?.singleOrNull;
   if (encoded == null || encoded.length > 8192) return null;
   if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(encoded)) return null;

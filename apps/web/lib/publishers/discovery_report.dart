@@ -94,8 +94,9 @@ class _DiscoveryReportState extends State<DiscoveryReport> {
     var total = 0, angles = 0, replies = 0;
     for (final post in _posts.values) {
       if (period != null &&
-          (post.day.isBefore(period.start) || post.day.isAfter(period.end)))
+          (post.day.isBefore(period.start) || post.day.isAfter(period.end))) {
         continue;
+      }
       total++;
       if (post.angle) angles++;
       if (post.parent case final parent? when parent.isNotEmpty) {
@@ -161,15 +162,17 @@ class _DiscoveryReportState extends State<DiscoveryReport> {
               onPressed: () async {
                 try {
                   await Clipboard.setData(ClipboardData(text: report));
-                  if (context.mounted)
+                  if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('集計結果をコピーしました')),
                     );
+                  }
                 } catch (_) {
-                  if (context.mounted)
+                  if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('集計結果を選択してコピーしてください')),
                     );
+                  }
                 }
               },
             ),

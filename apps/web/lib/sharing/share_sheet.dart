@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -92,8 +91,9 @@ class _ShareSheetState extends State<_ShareSheet> {
       _manualCopy = null;
     });
     try {
-      if (account.user == null && !await showAccountDialog(context, account))
+      if (account.user == null && !await showAccountDialog(context, account)) {
         return;
+      }
       if (!mounted || account.user == null) return;
       final parent = _reply ? widget.parent : null;
       final submission = (account.user!.id, note, time, view, parent);
@@ -109,14 +109,16 @@ class _ShareSheetState extends State<_ShareSheet> {
         replayTime: time,
         replayView: view,
       );
-      if (mounted)
+      if (mounted) {
         setState(() {
           _publishedId = post.id;
           _message = parent == null ? 'この場面のコメントに発見を投稿しました' : '元の発見に返信しました';
         });
+      }
     } catch (error) {
-      if (error is CommunityFailure && error.code == 'not_authenticated')
+      if (error is CommunityFailure && error.code == 'not_authenticated') {
         account.expired();
+      }
       if (mounted) setState(() => _message = communityMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);

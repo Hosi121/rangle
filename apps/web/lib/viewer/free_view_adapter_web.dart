@@ -33,7 +33,7 @@ void Function()? prewarm(
     'positionMicros': position.inMicroseconds,
     'mapping': mapping?.toJson(),
     if (metadataOnly) 'metadataOnly': true,
-    if (pausedModel != null) 'pausedModel': pausedModel,
+    'pausedModel': ?pausedModel,
     'mediaOrigin': const String.fromEnvironment('RANGLE_LIVE_MEDIA_ORIGIN'),
   }.jsify();
   final cancel = _prewarm?.callAsFunction(

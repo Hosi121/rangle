@@ -156,8 +156,10 @@ void main() {
         messenger.setMockMethodCallHandler(SystemChannels.platform, (
           call,
         ) async {
-          if (call.method == 'Clipboard.setData')
-            copied = call.arguments['text'];
+          if (call.method == 'Clipboard.setData') {
+            final arguments = call.arguments as Map<Object?, Object?>;
+            copied = arguments['text'] as String?;
+          }
           return null;
         });
         addTearDown(
